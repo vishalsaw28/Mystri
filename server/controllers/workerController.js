@@ -1,3 +1,4 @@
+import cloudinary from '../config/cloudinary.js';
 import Worker from '../models/Worker.js';
 
 export const createWorker = async (req, res, next) => {
@@ -67,6 +68,57 @@ export const setAvailability = async (req, res, next) => {
       return res.status(400).json({ message: 'Invalid availability' });
     }
     worker.availability = availability;
+    await worker.save();
+    res.json(worker);
+  } catch (err) { next(err); }
+};
+
+const uploadToCloudinary = (buffer, folder) =>
+  new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder,
+        transformation: [{ width: 800, height: 600, crop: 'limit' }],
+        quality: 'auto',
+        fetch_format: 'auto',
+      },
+      (err, result) => (err ? reject(err) : resolve(result))
+    );
+    stream.end(buffer);
+  });
+
+export const uploadWorkPhotos = async (req, res, next) => {
+  try {
+    const worker = await Worker.findById(req.params.id);
+    if (!worker) return res.status(404).json({ message: 'Worker not found' });
+    if (!worker.user.equals(req.user._id)) {
+      return res.status(403).json({ message: 'Not allowed' });
+    }
+    if (!req.files || req.files.length === 0) {
+      return res.status(400).json({ message: 'No files uploaded' });
+    }
+    if (worker.workPhotos.length + req.files.length > 5) {
+      return res.status(400).json({ message: 'Maximum 5 work photos' });
+    }
+    for (const file of req.files) {
+      const result = await uploadToCloudinary(file.buffer, 'skillsetu/work');
+      worker.workPhotos.push(result.secure_url);
+    }
+    await worker.save();
+    res.json(worker);
+  } catch (err) { next(err); }
+};
+
+export const uploadProfilePhoto = async (req, res, next) => {
+  try {
+    const worker = await Worker.findById(req.params.id);
+    if (!worker) return res.status(404).json({ message: 'Worker not found' });
+    if (!worker.user.equals(req.user._id)) {
+      return res.status(403).json({ message: 'Not allowed' });
+    }
+    if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
+    const result = await uploadToCloudinary(req.file.buffer, 'skillsetu/profile');
+    worker.profilePhoto = result.secure_url;
     await worker.save();
     res.json(worker);
   } catch (err) { next(err); }
