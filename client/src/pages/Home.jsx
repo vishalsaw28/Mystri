@@ -1,9 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-
-export const SKILLS = [
-  'plumber', 'electrician', 'painter', 'carpenter', 'mason', 'welder', 'ac technician',
-];
+import { SKILLS } from '../constants';
 
 export default function Home() {
   const navigate = useNavigate();
