@@ -6,19 +6,21 @@ import { SKILLS } from '../constants';
 
 export default function Search() {
   const [params, setParams] = useSearchParams();
-  const [data, setData] = useState({ workers: [], page: 1, totalPages: 1 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [city, setCity] = useState(params.get('city') || '');
+  const query = params.toString();
+  const [result, setResult] = useState({ query: null, data: { workers: [], page: 1, totalPages: 1 }, error: '' });
+  const loading = result.query !== query;
+  const { data, error } = result;
 
   useEffect(() => {
-    setLoading(true);
-    setError('');
-    api.get('/search?' + params.toString())
-      .then((res) => setData(res.data))
-      .catch((err) => setError(err.response?.data?.message || 'Could not load workers'))
-      .finally(() => setLoading(false));
-  }, [params]);
+    let active = true;
+    api.get('/search?' + query)
+      .then((res) => active && setResult({ query, data: res.data, error: '' }))
+      .catch((err) => active && setResult((r) => ({
+        ...r, query, error: err.response?.data?.message || 'Could not load workers',
+      })));
+    return () => { active = false; };
+  }, [query]);
 
   const setFilter = (key, value) => {
     const next = new URLSearchParams(params);

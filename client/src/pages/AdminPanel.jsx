@@ -9,23 +9,19 @@ export default function AdminPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const load = useCallback(async () => {
-    try {
-      const [s, p, r] = await Promise.all([
-        api.get('/admin/stats'),
-        api.get('/admin/workers/pending'),
-        api.get('/admin/reports'),
-      ]);
+  const load = useCallback(() => Promise.all([
+    api.get('/admin/stats'),
+    api.get('/admin/workers/pending'),
+    api.get('/admin/reports'),
+  ])
+    .then(([s, p, r]) => {
       setStats(s.data);
       setPending(p.data);
       setReports(r.data);
       setError('');
-    } catch (err) {
-      setError(err.response?.data?.message || 'Could not load admin data');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    })
+    .catch((err) => setError(err.response?.data?.message || 'Could not load admin data'))
+    .finally(() => setLoading(false)), []);
 
   useEffect(() => { load(); }, [load]);
 
