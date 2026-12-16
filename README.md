@@ -1,140 +1,89 @@
-# SkillSetu
+# Mystri
 
-**Find skilled. Hire direct. Pay fair.**
+Mystri helps people find skilled workers around Bengaluru, compare rates and contact them directly by phone or WhatsApp. Workers keep their full pay. The two parties agree on the job and price themselves.
 
-SkillSetu is a MERN platform where skilled workers (plumbers, electricians, carpenters, ...) create profiles and consumers search, contact, rate and report them directly, with no middleman. Admins verify workers and moderate reports.
+**Status** · Phase 1 web app for local testing. Live SMS, cloud media, hosting and operational checks still need staging verification. This branch replaces the older MongoDB implementation with a TypeScript workspace backed by PostgreSQL. It does not import MongoDB accounts, images or passwords. See the [release checklist](docs/release.md) before switching a live environment.
 
-- **Live demo:** _coming soon (Vercel)_
-- **API:** _coming soon (Render)_
+## Run it locally
 
-## Test accounts
+Install Node.js 22.13+ with npm 10 and start Docker Desktop with Linux containers. Use the repository root for every command. The examples use PowerShell.
 
-Created by the seed scripts (development/demo only):
+```powershell
+git clone https://github.com/vishalsaw28/Mystri.git
+cd Mystri
+# While the pull request is open
+git switch feature/mystri-postgres
 
-| Role   | Email                    | Password     |
-|--------|--------------------------|--------------|
-| Admin  | admin@skillsetu.com      | Admin@123    |
-| Worker | worker1@skillsetu.com    | Worker@123   |
-
-Register a new account to try the consumer flow.
-
-## Screenshots
-
-| Home | Search |
-|------|--------|
-| ![Home](docs/screenshots/home.png) | ![Search](docs/screenshots/search.png) |
-
-| Worker profile | Worker dashboard |
-|----------------|------------------|
-| ![Profile](docs/screenshots/profile.png) | ![Dashboard](docs/screenshots/dashboard.png) |
-
-| Admin panel |
-|-------------|
-| ![Admin](docs/screenshots/admin.png) |
-
-## Features
-
-- JWT auth with worker / consumer / admin roles (admin cannot self-register)
-- Worker profiles: skill, city, locality, experience, daily rate, bio, availability
-- Profile and work photo uploads to Cloudinary (JPG/PNG/WebP, 5 MB, max 5 work photos)
-- Search by skill, city, locality, minimum rating and availability, with pagination
-- Phone number hidden on public profiles; revealed only via an authenticated contact (10 new contacts per consumer per day)
-- Reviews tied to a real contact; average rating recalculated automatically
-- Reports with automatic suspension after 3 reports in 30 days
-- Admin panel: stats, verify/suspend workers, resolve reports
-- Security: helmet, CORS, rate limiting, escaped regex search, whitelisted update fields
-
-## Tech stack
-
-| Layer    | Tech |
-|----------|------|
-| Frontend | React 19, Vite, React Router, Axios, Tailwind CSS 4 |
-| Backend  | Node.js, Express 5, Mongoose, JWT, bcryptjs, Multer |
-| Database | MongoDB (Atlas in production) |
-| Storage  | Cloudinary |
-| Hosting  | Vercel (client), Render (server) |
-
-## Project structure
-
-```
-client/   React app (Vite)
-server/   Express API
-  config/ controllers/ middleware/ models/ routes/ seed/ postman/
-docs/     screenshots
-render.yaml  Render blueprint for the API
+npm ci
+Copy-Item .env.example .env
+npm run db:up
+npm run db:migrate
+npm run db:seed
+npm run dev
 ```
 
-## Local setup
+Already in a configured checkout? Keep your existing `.env`. After restarting Docker, run `npm run db:up` and `npm run dev`. To pick up new migrations, run `npm run db:migrate` again. On macOS or Linux use `cp .env.example .env` when creating the file.
 
-Requires Node.js 20+ and MongoDB (local or Atlas).
+- Open [Mystri](http://localhost:5173). Search for **Plumber** in **Bengaluru**. Three sample listings are available after seeding. Their numbers are intentionally invalid and cannot be revealed.
+- Open [API readiness](http://localhost:4000/api/v1/health/ready) to check PostgreSQL. The dev server prints the six-digit code in the terminal running `npm run dev`. Local console mode sends no SMS.
+- Stop the app with Ctrl+C. Use `npm run db:stop` to stop the containers and retain your local data. The databases listen only on localhost, on ports 5432 and 6379.
 
-```bash
-# API
-cd server
-cp .env.example .env      # fill in MONGO_URI, JWT_SECRET, Cloudinary keys
-npm install
-npm run seed:admin        # admin@skillsetu.com / Admin@123
-npm run seed:workers      # 8 sample workers
-npm run dev               # http://localhost:5000
+## Try a complete job
 
-# Client (new terminal)
-cd client
-cp .env.example .env      # VITE_API_URL=http://localhost:5000/api
-npm install
-npm run dev               # http://localhost:5173
+For a local rehearsal, leave `OTP_DELIVERY_MODE=console` and Cloudinary fields blank. Use three separate test numbers that you control. Sign out between roles or use different browser profiles. Tabs in the same browser profile share a refresh cookie.
+
+1. **Worker** — Choose **I offer a service**, verify your number and save your name and role. Add a trade, city, experience, rates and a portrait. Add up to five work samples. Open your name in the header to revisit the dashboard.
+2. **Admin** — Enroll a separate, unused phone number from a second terminal with the commands below. Sign in with it, open the account menu, inspect the listing and click **Approve**. The public badge means the listing was reviewed. It does not assert government identity verification.
+3. **Customer** — Search for the trade and city you used. Choose **Contact**, sign in as a customer and confirm a phone or WhatsApp reveal. The worker receives the name and optional job note. In development the API logs a notification event.
+4. **Worker** — Open **My jobs**, refresh and click **Start job**.
+5. **Customer** — Refresh **My jobs**, choose **Confirm completion** and submit a rating. Each party may review the completed job once. Customer reviews update the public worker rating. Reviews about customers remain private.
+6. **Moderation** — A customer can report a listing. The admin can resolve or dismiss a report and separately suspend or reinstate a listing. Edits to a profile or new photos return it to the approval queue. Changing availability keeps its approval.
+
+```powershell
+$env:ADMIN_PHONE = Read-Host "Unused admin mobile number"
+npm run admin:create
+Remove-Item Env:ADMIN_PHONE
 ```
 
-A Postman collection covering the full API flow is in `server/postman/SkillSetu.postman_collection.json`.
+The enrollment command creates a new admin record and refuses to promote an existing user. No admin password or default admin number is shipped. Keep database and terminal access restricted.
 
-## API endpoints
+## How the code fits together
 
-All routes are prefixed with `/api`. 🔒 = requires `Authorization: Bearer <token>`.
+| Start here | What it does |
+| --- | --- |
+| [App.tsx](apps/web/src/App.tsx) | Chooses which screen or account dialog to display |
+| [Directory.tsx](apps/web/src/Directory.tsx) | Sends search filters and renders the results |
+| [api.ts](apps/web/src/api.ts) | Sends requests, keeps access tokens in memory and coordinates refresh |
+| [API router](apps/api/src/routes/index.ts) | Connects each URL to its handler |
+| [Contact service](apps/api/src/services/contact.service.ts) | Checks the customer, locks the daily counter, creates the contact and queues a notification |
+| [Job service](apps/api/src/services/job.service.ts) | Enforces who can start, complete and review a job |
+| [Migrations](apps/api/migrations) | Defines tables, indexes and constraints in numbered SQL files |
+| [Shared types](packages/shared-types/src/index.ts) | Describes the data exchanged by React and Express |
 
-| Method | Route | Access | Description |
-|--------|-------|--------|-------------|
-| POST | /auth/register | public | Register worker or consumer |
-| POST | /auth/login | public | Login, returns JWT |
-| GET | /auth/me | 🔒 any | Current user |
-| POST | /workers | 🔒 worker | Create own profile |
-| GET | /workers/me | 🔒 worker | Own profile |
-| GET | /workers/:id | public | Public profile (no phone) |
-| PATCH | /workers/:id | 🔒 worker (owner) | Update profile |
-| PATCH | /workers/:id/availability | 🔒 worker (owner) | Set availability |
-| POST | /workers/:id/photos | 🔒 worker (owner) | Upload work photos (`photos`) |
-| POST | /workers/:id/profile-photo | 🔒 worker (owner) | Upload profile photo (`photo`) |
-| GET | /search | public | Search workers (`skill`, `city`, `locality`, `minRating`, `available=true`, `page`; 20 per page) |
-| GET | /search/skills | public | List of skills |
-| POST | /contacts | 🔒 consumer | Reveal worker phone |
-| GET | /contacts/mine | 🔒 consumer | My contact history |
-| GET | /contacts/worker | 🔒 worker | Who contacted me |
-| PATCH | /contacts/:id/status | 🔒 participant | Update contact status |
-| POST | /reviews | 🔒 consumer | Rate a contacted worker |
-| GET | /reviews/:workerId | public | Worker reviews |
-| POST | /reports | 🔒 consumer | Report a worker |
-| GET | /admin/stats | 🔒 admin | Platform stats |
-| GET | /admin/workers/pending | 🔒 admin | Unverified workers |
-| PATCH | /admin/workers/:id/verify | 🔒 admin | Verify worker |
-| PATCH | /admin/workers/:id/suspend | 🔒 admin | Suspend / unsuspend worker |
-| GET | /admin/reports | 🔒 admin | List reports |
-| PATCH | /admin/reports/:id | 🔒 admin | Resolve or dismiss report |
+**A useful first exercise** — Follow a search from `Directory.tsx` through `search.routes.ts` and `search.controller.ts` into `search.service.ts`. Change the locality and watch which profiles match. The database query only selects fields the directory needs. The phone number is fetched separately when a customer confirms contact.
 
-## Deployment
+## Quality checks
 
-- **Database:** create a MongoDB Atlas cluster and copy the connection string.
-- **API (Render):** connect the repo; `render.yaml` sets root `server`, `npm install`, `npm start`. Set `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL` and Cloudinary env vars.
-- **Client (Vercel):** import the repo with root directory `client`, set `VITE_API_URL=https://<render-app>.onrender.com/api`. `vercel.json` handles SPA routing.
+| Command | Purpose |
+| --- | --- |
+| `npm run lint` | ESLint across both apps and the shared package |
+| `npm run typecheck` | Strict TypeScript checks |
+| `npm test` | Phone normalization and image validation |
+| `npm run test:integration` | Real HTTP, PostgreSQL/PostGIS and Redis with an isolated temporary schema |
+| `npm run build` | Compile the API, shared types and web app, including the offline shell |
+| `npx playwright install --only-shell chromium` | Install the browser for web tests once |
+| `npm run test:web` | Run the built app at desktop and mobile sizes using simulated API replies |
+| `npm run format` | Format source and tests with Prettier |
 
-## What I learned
+Run the databases before integration tests. The suite defaults to the local Compose database and uses a unique schema which it removes on completion. It ignores live SMS and media credentials. Run the build before the browser tests. [GitHub Actions](.github/workflows/ci.yml) runs these checks on pull requests and pushes to main.
 
-- Designing role-based REST APIs with JWT and middleware
-- Preventing mass assignment, regex injection and phone scraping
-- Mongoose schema design, indexes and aggregation for ratings
-- Streaming uploads to Cloudinary with Multer memory storage
-- React context for auth and protected routes
+## Local troubleshooting
 
-## Future improvements
+- **No code on your phone** — In console mode look in the API terminal. Only the latest code works. It lasts ten minutes and allows five attempts. Send limits are three per number and twenty per IP per ten minutes.
+- **Missing listing** — Confirm the portrait and approval, check the search filters and use the correct trade spelling. A pending or suspended listing stays out of the directory.
+- **Connection refused** — Check Docker Desktop and `docker compose -f infra/docker/docker-compose.yml ps`. Make sure no other app owns the database ports. Restart the app after editing `.env`.
+- **No offline support in dev** — The service worker runs in a production build. It caches the static shell. Searches, authentication and contact reveals still need the network.
 
-- OTP phone verification
-- In-app chat and booking
-- Map-based search by distance
-- Multi-language UI (Hindi and regional languages)
+## API and roadmap
+
+See the [HTTP reference](docs/api.md) and [release checklist](docs/release.md). The current UI is in English. Future work includes Hindi, abuse monitoring, notifications beyond contact events, saved workers, chat, payments and mobile apps. Mystri currently collects no identity documents and handles no payments.

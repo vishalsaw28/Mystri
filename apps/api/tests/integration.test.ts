@@ -1,0 +1,264 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFile, readdir, unlink } from "node:fs/promises";
+import { join, basename } from "node:path";
+import test from "node:test";
+import { Pool } from "pg";
+import sharp from "sharp";
+
+// Only touch a throwaway schema on a local database. Never deliver real SMS or upload externally.
+const url = new URL(
+  process.env.TEST_POSTGRES_URL ?? "postgres://postgres:postgres@127.0.0.1:5432/mystri"
+);
+assert.ok(["localhost", "127.0.0.1"].includes(url.hostname));
+const schema = "test_" + randomUUID().replaceAll("-", "");
+const pool = new Pool({ connectionString: url.href });
+url.searchParams.set("options", "-c search_path=" + schema + ",public");
+Object.assign(process.env, {
+  NODE_ENV: "test",
+  POSTGRES_URL: url.href,
+  REDIS_URL: "redis://127.0.0.1:6379",
+  OTP_DELIVERY_MODE: "console",
+  CLOUDINARY_CLOUD_NAME: "",
+  CLOUDINARY_API_KEY: "",
+  CLOUDINARY_API_SECRET: ""
+});
+const { app } = await import("../src/app.js");
+const { getDatabasePool, closeDatabaseConnection } = await import("../src/config/database.js");
+const { redis } = await import("../src/services/rate-limit.service.js");
+const { localMedia } = await import("../src/services/photo.service.js");
+const { sendNextNotification } = await import("../src/jobs/notification.job.js");
+
+test("Mystri marketplace", async (t) => {
+  await pool.query("CREATE EXTENSION IF NOT EXISTS postgis");
+  await pool.query("CREATE EXTENSION IF NOT EXISTS pgcrypto");
+  await pool.query("CREATE SCHEMA " + schema);
+  const db = getDatabasePool();
+  const server = app.listen(0, "127.0.0.1");
+  const files = new Set<string>();
+  t.after(async () => {
+    server.close();
+    redis.disconnect();
+    await closeDatabaseConnection();
+    await pool.query("DROP SCHEMA " + schema + " CASCADE");
+    await pool.end();
+    for (const file of files) await unlink(file).catch(() => undefined);
+  });
+  for (const name of (await readdir("migrations")).filter((name) => name.endsWith(".sql")).sort()) {
+    await db.query(await readFile(join("migrations", name), "utf8"));
+  }
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const root = "http://127.0.0.1:" + address.port + "/api/v1";
+
+  async function request(
+    path: string,
+    token = "",
+    body?: unknown,
+    method = body ? "POST" : "GET",
+    status = 200,
+    cookie = ""
+  ) {
+    const image = Buffer.isBuffer(body);
+    const response = await fetch(root + path, {
+      method,
+      headers: {
+        "Content-Type": image ? "image/png" : "application/json",
+        Authorization: "Bearer " + token,
+        Cookie: cookie
+      },
+      body: image ? body : JSON.stringify(body)
+    });
+    const json = await response.json();
+    assert.equal(response.status, status, path + " " + json.message);
+    if (json.data?.url) files.add(join(localMedia, basename(json.data.url)));
+    return { ...json.data, cookie: response.headers.get("set-cookie")?.split(";")[0] };
+  }
+  async function send(phone: string) {
+    const info = t.mock.method(console, "info", () => {});
+    try {
+      const result = await request("/auth/send-otp", "", { phone });
+      assert.equal(result.code, undefined);
+      const message = String(info.mock.calls[0]?.arguments[0]);
+      return message.slice(-6);
+    } finally {
+      info.mock.restore();
+    }
+  }
+  async function login(phone: string, role: string) {
+    const code = await send(phone);
+    const session = await request("/auth/verify-otp", "", { phone, code });
+    await request("/auth/verify-otp", "", { phone, code }, "POST", 400);
+    await request(
+      "/auth/profile",
+      session.accessToken,
+      { name: "Test", role: "admin" },
+      "POST",
+      400
+    );
+    if (role === "admin") {
+      await db.query(
+        "UPDATE users SET name='Operator', role='admin', profile_completed=true WHERE id=$1",
+        [session.user.id]
+      );
+      return request("/auth/refresh", "", {}, "POST", 200, session.cookie);
+    }
+    const result = await request("/auth/profile", session.accessToken, {
+      name: "Test " + role,
+      role
+    });
+    return { ...result, cookie: session.cookie };
+  }
+  await t.test("cross-origin writes cannot rotate or revoke a browser session", async () => {
+    const response = await fetch(root + "/auth/logout", {
+      method: "POST",
+      headers: { Origin: "https://untrusted.example" }
+    });
+    assert.equal(response.status, 403);
+  });
+
+  await t.test(
+    "codes expire after five incorrect attempts and sends are rate limited",
+    async () => {
+      const phone = "9000000009";
+      const code = await send(phone);
+      for (let i = 0; i < 5; i++) {
+        await request(
+          "/auth/verify-otp",
+          "",
+          { phone, code: code === "111111" ? "222222" : "111111" },
+          "POST",
+          400
+        );
+      }
+      await request("/auth/verify-otp", "", { phone, code }, "POST", 400);
+      await send(phone);
+      await send(phone);
+      await request("/auth/send-otp", "", { phone }, "POST", 429);
+    }
+  );
+
+  const worker = await login("9000000001", "worker");
+  const consumer = await login("9000000002", "consumer");
+  const stranger = await login("9000000003", "consumer");
+  const admin = await login("9000000004", "admin");
+  const w = worker.accessToken,
+    c = consumer.accessToken,
+    a = admin.accessToken;
+  const id = worker.user.id,
+    profile = "/workers/" + id,
+    manage = "/admin" + profile;
+  const contact = { workerId: id, contactMethod: "phone" };
+
+  await t.test("pending profiles stay private until portrait and admin approval", async () => {
+    await request("/workers/register", w, {
+      skillCategory: "Carpenter",
+      city: "Bengaluru",
+      locality: "Indiranagar",
+      yearsExperience: 4,
+      latitude: 12.97,
+      longitude: 77.59
+    });
+    await request(profile, "", undefined, "GET", 404);
+    await request("/contacts", c, contact, "POST", 404);
+    await request("/admin/dashboard", c, undefined, "GET", 403);
+    await request(manage + "/verify", a, { status: "verified" }, "PATCH", 409);
+    await request(profile, c, { city: "Pune" }, "PATCH", 403);
+    await request(profile, w, { verificationStatus: "verified" }, "PATCH", 400);
+    const image = await sharp({
+      create: { width: 32, height: 32, channels: 3, background: "green" }
+    })
+      .png()
+      .toBuffer();
+    await request(profile + "/photos?kind=portrait", w, image);
+    let url = "";
+    for (let i = 0; i < 5; i++) url = (await request(profile + "/photos?kind=work", w, image)).url;
+    await request(profile + "/photos?kind=work", w, image, "POST", 409);
+    await request(profile + "/photos", w, { url }, "DELETE");
+    assert.equal((await request("/admin/dashboard", a)).workers[0].workPhotoUrls.length, 4);
+    await request(manage + "/verify", a, { status: "verified" }, "PATCH");
+  });
+
+  await t.test(
+    "public search never returns a login phone, availability and locations filter correctly",
+    async () => {
+      const path =
+        "/search/workers?city=bengaluru&skill=carpenter&locality=indira&availableOnly=true&latitude=12.97&longitude=77.59";
+      const result = await request(path);
+      assert.equal(result.workers[0].distanceMeters, 0);
+      assert.ok(!JSON.stringify(result).includes(worker.user.phone));
+      assert.ok(!JSON.stringify(await request(profile)).includes(worker.user.phone));
+      assert.equal((await request("/search/cities?q=ben"))[0].name, "Bengaluru");
+      await request(profile + "/availability", w, { availabilityStatus: "tomorrow" }, "PATCH");
+      assert.equal((await request(path)).workers.length, 0);
+      await request("/contacts", "", contact, "POST", 401);
+    }
+  );
+
+  await t.test(
+    "only participants see jobs, both sides confirm, duplicate reviews cannot race",
+    async () => {
+      const result = await request("/contacts", c, contact);
+      assert.equal(result.contact.workerPhone, worker.user.phone);
+      const contactId = result.contact.id;
+      const job = "/contacts/" + contactId;
+      const review = { contactId, rating: 5, reviewText: "Great work" };
+      await request(job, stranger.accessToken, undefined, "GET", 404);
+      await request("/reviews", c, review, "POST", 403);
+      await request(job + "/status", w, { status: "in_progress" }, "PATCH");
+      await request(job + "/status", stranger.accessToken, { status: "completed" }, "PATCH", 409);
+      await request(job + "/status", c, { status: "completed" }, "PATCH");
+      await request("/reviews", stranger.accessToken, review, "POST", 403);
+      const race = await Promise.all(
+        [1, 2].map(() =>
+          fetch(root + "/reviews", {
+            method: "POST",
+            headers: { Authorization: "Bearer " + c, "Content-Type": "application/json" },
+            body: JSON.stringify(review)
+          })
+        )
+      );
+      assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+      await request("/reviews", w, review);
+      assert.equal((await request(profile)).profile.ratingAvg, 5);
+      const reviews = await request("/reviews/" + id);
+      assert.equal(reviews.reviews.length, 1);
+      await request("/reviews/" + reviews.reviews[0].id + "/hide", a, { hidden: true }, "PATCH");
+      assert.equal((await request(profile)).profile.totalReviews, 0);
+      await sendNextNotification();
+      assert.equal(
+        (await db.query("SELECT FROM contact_notifications WHERE sent_at IS NOT NULL")).rowCount,
+        1
+      );
+    }
+  );
+
+  await t.test("daily reveal cap, report moderation and suspension", async () => {
+    for (let i = 1; i < 10; i++) await request("/contacts", c, contact);
+    await request("/contacts", c, contact, "POST", 429);
+    const report = { reportedWorkerId: id, reason: "spam" };
+    const saved = await request("/reports", c, report);
+    await request("/reports", c, report, "POST", 409);
+    assert.equal((await request("/admin/dashboard", a)).stats.reports, 1);
+    await request("/admin/reports/" + saved.id, a, { status: "resolved" }, "PATCH");
+    await request(manage + "/suspend", a, { suspended: true }, "PATCH");
+    await request(profile, "", undefined, "GET", 404);
+    await request("/contacts", stranger.accessToken, contact, "POST", 404);
+    await request(manage + "/suspend", a, { suspended: false }, "PATCH");
+    await request(profile, w, { city: "Pune" }, "PATCH");
+    await request("/workers/register", w, {
+      city: "Pune",
+      skillCategory: "Carpenter",
+      yearsExperience: 3
+    });
+    assert.equal((await request("/workers/me", w)).profile.workPhotoUrls.length, 4);
+    await request(profile, "", undefined, "GET", 404);
+  });
+
+  await t.test("refresh rotates and logout invalidates the session", async () => {
+    const refresh = await request("/auth/refresh", "", {}, "POST", 200, consumer.cookie);
+    await request("/auth/refresh", "", {}, "POST", 401, consumer.cookie);
+    await request("/auth/logout", "", {}, "POST", 200, refresh.cookie);
+    await request("/auth/refresh", "", {}, "POST", 401, refresh.cookie);
+  });
+});

@@ -1,0 +1,17 @@
+{
+  "name": "Mystri — Local skilled workers",
+  "short_name": "Mystri",
+  "description": "Find skilled local workers and grow your trade.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f5ee",
+  "theme_color": "#245849",
+  "icons": [
+    {
+      "src": "/mystri-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

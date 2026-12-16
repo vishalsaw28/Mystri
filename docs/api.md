@@ -1,0 +1,43 @@
+# Mystri HTTP reference
+
+All routes use `/api/v1`. Successful responses contain `success`, `message` and `data`. Errors contain a message and may include field issues. Use JSON bodies except for photos. Send the short-lived token as `Authorization: Bearer <accessToken>` on protected calls. Browser requests include cookies.
+
+| Method | Path | Access and input |
+| --- | --- | --- |
+| GET | `/health`, `/health/ready` | Public process and database checks |
+| POST | `/auth/send-otp` | Indian mobile `phone` |
+| POST | `/auth/verify-otp` | `phone` and six-digit string `code` |
+| POST | `/auth/refresh`, `/auth/logout` | Rotates or revokes the HTTP-only refresh cookie |
+| GET | `/auth/me` | Current user |
+| POST | `/auth/profile` | One-time `name` and `role` of worker or consumer |
+| GET | `/search/workers` | Public filters below |
+| GET | `/search/skills`, `/search/cities?q=Ben` | Public suggestions |
+| POST | `/workers/register` | Worker creates or replaces their listing. Required fields are `skillCategory`, `city` and integer `yearsExperience` |
+| GET | `/workers/me`, `/workers/:id` | Own listing including pending, or approved public listing |
+| PATCH | `/workers/:id` | Owner changes selected profile fields |
+| PATCH | `/workers/:id/availability` | Owner sets `availabilityStatus` to available, tomorrow or unavailable |
+| POST | `/workers/:id/photos?kind=portrait` or `?kind=work` | Owner uploads one raw JPEG, PNG or WebP body with the matching Content-Type. Limit 5 MB and 25 megapixels |
+| DELETE | `/workers/:id/photos` | Owner supplies the work photo `url` from their listing |
+| POST | `/contacts` | Customer supplies `workerId`, `contactMethod` of phone or whatsapp, and optional `jobDescription`. Up to ten per customer per India calendar day |
+| GET | `/contacts?page=1`, `/contacts/:id` | Participants only. The history omits phone numbers |
+| PATCH | `/contacts/:id/status` | Worker sets `in_progress`. Customer sets `completed` after that. Either can set `cancelled` on an open job |
+| POST | `/reviews` | Participant supplies `contactId`, integer `rating` from 1 to 5 and optional `reviewText` up to 500 characters |
+| GET | `/reviews/:id?page=1` | Public reviews by worker ID |
+| PATCH | `/reviews/:id/hide` | Admin supplies boolean `hidden`. Rating is recalculated |
+| POST | `/reports` | Customer supplies `reportedWorkerId`, `reason` and optional `description` |
+| GET | `/admin/dashboard?page=1` | Admin counts, listings and open reports, 20 per page |
+| PATCH | `/admin/workers/:id/verify` | Admin sets `status` to verified or unverified |
+| PATCH | `/admin/workers/:id/suspend` | Admin supplies boolean `suspended` |
+| PATCH | `/admin/reports/:id` | Admin sets `status` to resolved or dismissed |
+
+## Example search
+
+```powershell
+$base = "http://localhost:4000/api/v1"
+$result = Invoke-RestMethod "$base/search/workers?skill=Plumber&city=Bengaluru&availableOnly=true"
+$result.data.workers | Select-Object name, locality, dailyRateInr
+```
+
+Skill and city use case-insensitive exact matching. Locality is a substring. Optional filters include `locality`, `minRating`, `availableOnly`, `page` and `limit` (1–50). The API accepts latitude and longitude as a pair for both profiles and searches. PostGIS computes distance in metres where both locations exist. The web form currently uses city and neighbourhood.
+
+The API accepts one open report per customer and listing. Reasons are `fake_profile`, `no_show`, `overcharge`, `abusive`, `spam` and `other`. For executable request examples see the [integration suite](../apps/api/tests/integration.test.ts).
