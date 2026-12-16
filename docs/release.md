@@ -29,7 +29,8 @@ The app runs locally with Docker, simulated SMS and local files. No deployment o
 ## Checks that still require an operator
 
 - Verify the two SMS templates with consented test numbers. Notifications are inserted with the contact, then processed by a PostgreSQL-backed queue in the API process. Failures retry after one, two and four minutes. Monitor unsent rows with four attempts. A crash after vendor acceptance can result in duplicate delivery.
-- Verify WebP uploads, replacement, deletion and CDN invalidation in Cloudinary. Treat uploaded images as public-by-link. Do not accept government documents as profile photos. Set retention and deletion policies before collecting personal data.
+- Verify WebP uploads, replacement, deletion and CDN invalidation in Cloudinary. Profile portraits and work samples are public by link. Do not accept government documents as profile photos.
+- Completion photos use PostgreSQL and authenticated requests. Check access as both participants and as an outsider. Keep these routes out of proxy and CDN caches. Budget for up to 1 MiB per photographed job plus backups. Define retention, deletion and backup expiry before collecting real photos.
 - Confirm the proxy forwards only trusted client addresses before enabling proxy trust. The API uses the direct peer address by default. Add gateway limits, upload limits and abuse controls. Restrict admin access and review authentication, audit logging and dashboard access before broad rollout.
 - Configure error monitoring without logging tokens, codes, phone numbers or request bodies. Test load, provider outages, database restore and rollback. Have privacy terms and support processes reviewed before inviting real users.
 - There is no automatic deployment on merge. Decide on hosting, domain, budget and operator ownership separately.

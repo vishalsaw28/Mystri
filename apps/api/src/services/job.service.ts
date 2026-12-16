@@ -11,6 +11,7 @@ export async function jobsFor(userId: string, page: number, contactId?: string) 
     `
     SELECT c.id, c.worker_id AS "workerId", w.name AS "workerName", u.name AS "consumerName",
            c.job_description AS description, c.contacted_at AS "contactedAt", c.status,
+           EXISTS (SELECT FROM job_photos WHERE contact_id = c.id) AS "hasPhoto",
            EXISTS (SELECT FROM reviews WHERE contact_id = c.id AND reviewer_id = $1) AS reviewed
     FROM contacts c
     JOIN users w ON w.id = c.worker_id JOIN users u ON u.id = c.consumer_id

@@ -66,6 +66,7 @@ export interface Job {
   description: string | null;
   contactedAt: string;
   status: ContactStatus;
+  hasPhoto: boolean;
   reviewed: boolean;
 }
 

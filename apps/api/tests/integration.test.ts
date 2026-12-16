@@ -203,6 +203,7 @@ test("Mystri marketplace", async (t) => {
       assert.equal(result.contact.workerPhone, worker.user.phone);
       const contactId = result.contact.id;
       const job = "/contacts/" + contactId;
+      await request(job + "/photo", c, Buffer.from("unfinished"), "PUT", 404);
       const review = { contactId, rating: 5, reviewText: "Great work" };
       await request(job, stranger.accessToken, undefined, "GET", 404);
       await request("/reviews", c, review, "POST", 403);
@@ -231,6 +232,62 @@ test("Mystri marketplace", async (t) => {
         (await db.query("SELECT FROM contact_notifications WHERE sent_at IS NOT NULL")).rowCount,
         1
       );
+    }
+  );
+
+  await t.test(
+    "only the customer can edit a completion photo and only job participants can see it",
+    async () => {
+      const job = "/contacts/" + (await request("/contacts", c)).jobs[0].id;
+      const photo = job + "/photo";
+      const source = await sharp({
+        create: { width: 1200, height: 600, channels: 3, background: "green" }
+      })
+        .png()
+        .withMetadata()
+        .toBuffer();
+
+      await request(photo, c, Buffer.from("invalid image"), "PUT", 415);
+      await request(photo, c, Buffer.alloc(5 * 1024 * 1024 + 1), "PUT", 413);
+      assert.equal((await request(job, c)).job.hasPhoto, false);
+      assert.equal((await request(photo, c, source, "PUT")).hasPhoto, true);
+      assert.equal((await request(job, w)).job.hasPhoto, true);
+      await request(photo, "", undefined, "GET", 401);
+      for (const token of [stranger.accessToken, a]) {
+        await request(photo, token, undefined, "GET", 404);
+      }
+      for (const token of [stranger.accessToken, a, w]) {
+        await request(photo, token, source, "PUT", 404);
+        await request(photo, token, undefined, "DELETE", 404);
+      }
+
+      async function read(token: string) {
+        const response = await fetch(root + photo, {
+          headers: { Authorization: "Bearer " + token }
+        });
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get("cache-control"), "no-store");
+        assert.equal(response.headers.get("content-type"), "image/webp");
+        return Buffer.from(await response.arrayBuffer());
+      }
+      const saved = await read(w);
+      assert.deepEqual(await read(c), saved);
+      const metadata = await sharp(saved).metadata();
+      assert.equal(metadata.format, "webp");
+      assert.equal(metadata.width, 1000);
+      assert.equal(metadata.exif, undefined);
+      await request(photo, c, Buffer.from("bad replacement"), "PUT", 415);
+      assert.deepEqual(await read(w), saved);
+      const replacement = await sharp(source).resize(60, 30).png().toBuffer();
+      await request(photo, c, replacement, "PUT");
+      assert.equal((await sharp(await read(w)).metadata()).width, 60);
+      assert.equal(
+        (await db.query("SELECT COUNT(*)::int AS count FROM job_photos")).rows[0].count,
+        1
+      );
+      await request(photo, c, undefined, "DELETE");
+      assert.equal((await request(job, c)).job.hasPhoto, false);
+      await request(photo, w, undefined, "GET", 404);
     }
   );
 

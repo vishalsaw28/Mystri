@@ -1,7 +1,8 @@
-import express, { Router, type RequestHandler } from "express";
+import { Router, type RequestHandler } from "express";
 import { z } from "zod";
 import { getWorkerById, registerWorker, updateWorker } from "../controllers/worker.controller.js";
 import { getAuthContext, requireAuth } from "../middleware/auth.middleware.js";
+import { imageBody } from "../middleware/image.middleware.js";
 import { addPhoto, removeWorkPhoto } from "../services/photo.service.js";
 import { getWorkerProfile, updateWorkerProfile } from "../services/worker.service.js";
 import { endpoint } from "../utils/endpoint.js";
@@ -44,7 +45,7 @@ workerRouter.post(
   "/:id/photos",
   requireAuth,
   owner,
-  express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "5mb", inflate: false }),
+  imageBody,
   endpoint(async (req, res) => {
     const kind = z.enum(["portrait", "work"]).parse(req.query.kind);
     return addPhoto(getAuthContext(res).userId, req.body, kind === "portrait");

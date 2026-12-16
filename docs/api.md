@@ -1,6 +1,6 @@
 # Mystri HTTP reference
 
-All routes use `/api/v1`. Successful responses contain `success`, `message` and `data`. Errors contain a message and may include field issues. Use JSON bodies except for photos. Send the short-lived token as `Authorization: Bearer <accessToken>` on protected calls. Browser requests include cookies.
+All routes use `/api/v1`. Successful JSON responses contain `success`, `message` and `data`. Errors contain a message and may include field issues. Use JSON bodies except for photos. Send the short-lived token as `Authorization: Bearer <accessToken>` on protected calls. Browser requests include cookies.
 
 | Method | Path | Access and input |
 | --- | --- | --- |
@@ -22,8 +22,11 @@ All routes use `/api/v1`. Successful responses contain `success`, `message` and 
 | POST | `/workers/:id/photos?kind=portrait` or `?kind=work` | Owner uploads one raw JPEG, PNG or WebP body with the matching Content-Type. Limit 5 MB and 25 megapixels |
 | DELETE | `/workers/:id/photos` | Owner supplies the work photo `url` from their listing |
 | POST | `/contacts` | Customer supplies `workerId`, `contactMethod` of phone or whatsapp, and optional `jobDescription`. Up to ten per customer per India calendar day |
-| GET | `/contacts?page=1`, `/contacts/:id` | Participants only. The history omits phone numbers |
+| GET | `/contacts?page=1`, `/contacts/:id` | Participants only. Jobs include `hasPhoto`. The history omits image data and phone numbers |
 | PATCH | `/contacts/:id/status` | Worker sets `in_progress`. Customer sets `completed` after that. Either can set `cancelled` on an open job |
+| PUT | `/contacts/:id/photo` | Customer on a completed job uploads or replaces one photo. Raw JPEG, PNG or WebP up to 5 MB and 25 megapixels. Set the corresponding Content-Type |
+| GET | `/contacts/:id/photo` | Customer or worker on this job. Returns raw `image/webp` and `Cache-Control: no-store`. Requires the bearer token even for an image request |
+| DELETE | `/contacts/:id/photo` | The job's customer removes the stored photo |
 | POST | `/reviews` | Participant supplies `contactId`, integer `rating` from 1 to 5 and optional `reviewText` up to 500 characters |
 | GET | `/reviews/:id?page=1` | Public reviews by worker ID |
 | PATCH | `/reviews/:id/hide` | Admin supplies boolean `hidden`. Rating is recalculated |
@@ -50,3 +53,7 @@ The API accepts one open report per customer and listing. Reasons are `fake_prof
 `stats.flagged` counts distinct listings with at least three different customers reporting them in the last 30 days. Only `open` and `under_review` reports qualify. A dashboard listing and each of its open reports include `reviewFlagCount` (the number of qualifying customers, or `null` below three) and `suspended` (boolean). The dashboard recalculates flags on each request. Public profiles and search results omit moderation data.
 
 Resolving or dismissing a report removes it from the count. A flag never changes the listing's visibility. Suspension and reinstatement require a separate admin request.
+
+## Private completion photos
+
+The API resizes each photo to fit within 1000 × 1000 pixels, removes metadata and stores up to 1 MiB of WebP data in PostgreSQL. A failed replacement preserves the existing image. Requests from unrelated accounts, including admins, return 404. No public media URL is issued. The app can show a photo only after an authenticated fetch. Deleting it prevents new downloads. It cannot remove copies already saved by the other participant.
