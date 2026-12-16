@@ -3,7 +3,10 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./apps/web/tests",
   reporter: "list",
-  use: { baseURL: "http://127.0.0.1:4173" },
+  use: {
+    baseURL: "http://127.0.0.1:4173",
+    ...(process.env.MYSTRI_TEST_BROWSER === "chrome" ? { channel: "chrome" } : {})
+  },
   projects: [
     { name: "desktop", use: { viewport: { width: 1366, height: 900 } } },
     {

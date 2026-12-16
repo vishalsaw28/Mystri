@@ -37,5 +37,11 @@ jobs:
       - run: npm test
       - run: npm run test:integration
       - run: npm run build
-      - run: npx playwright install --with-deps --only-shell chromium
+      - name: Prepare browser for Playwright
+        run: |
+          if command -v google-chrome >/dev/null && google-chrome --version; then
+            echo "MYSTRI_TEST_BROWSER=chrome" >> "$GITHUB_ENV"
+          else
+            npx playwright install --with-deps --only-shell chromium
+          fi
       - run: npm run test:web
