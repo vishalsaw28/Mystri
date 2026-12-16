@@ -5,7 +5,7 @@ import { join, basename } from "node:path";
 import test from "node:test";
 import { Pool } from "pg";
 import sharp from "sharp";
-import type { InboxItem } from "@mystri/shared-types";
+import type { AdminData, InboxItem } from "@mystri/shared-types";
 
 // Only touch a throwaway schema on a local database. Never deliver real SMS or upload externally.
 const url = new URL(
@@ -313,6 +313,66 @@ test("Mystri marketplace", async (t) => {
     const result = await request("/notifications/read", token, { ids }, "PATCH");
     assert.equal(result.unread, 2);
     assert.equal((await request("/notifications", token)).items[0].read, false);
+  });
+
+  await t.test("three recent customers flag a listing for admins without hiding it", async () => {
+    const third = await login("9000000005", "consumer");
+    const other = await login("9000000006", "worker");
+    const report = { reportedWorkerId: id, reason: "no_show" };
+    const dashboard = (): Promise<AdminData> => request("/admin/dashboard", a);
+    await request(manage + "/verify", a, { status: "verified" }, "PATCH");
+    await request("/reports", w, report, "POST", 403);
+
+    // A separate listing has an older open report. Priority should change at the threshold.
+    await request("/workers/register", other.accessToken, {
+      skillCategory: "Painter",
+      city: "Pune",
+      yearsExperience: 2
+    });
+    await db.query(
+      "INSERT INTO reports (reported_worker_id, reporter_id, reason) VALUES ($1, $2, 'other')",
+      [other.user.id, consumer.user.id]
+    );
+    const first = await request("/reports", c, report);
+    await request("/reports", c, report, "POST", 409);
+    await request("/reports", stranger.accessToken, report);
+    const below = await dashboard();
+    assert.equal(below.stats.flagged, 0);
+    assert.equal(below.reports[0]?.workerId, other.user.id);
+    assert.ok(below.workers.every((worker) => worker.reviewFlagCount === null));
+
+    const last = await request("/reports", third.accessToken, report);
+    const flagged = await dashboard();
+    assert.equal(flagged.stats.flagged, 1);
+    assert.equal(flagged.workers[0]?.id, id);
+    assert.equal(flagged.workers[0]?.reviewFlagCount, 3);
+    assert.equal(flagged.workers[0]?.suspended, false);
+    assert.equal(flagged.reports[0]?.workerId, id);
+    assert.equal(flagged.reports[0]?.reviewFlagCount, 3);
+    assert.equal(flagged.reports.at(-1)?.reviewFlagCount, null);
+    assert.equal((await request(profile)).profile.reviewFlagCount, undefined);
+    const search = await request("/search/workers?city=Pune&skill=Carpenter");
+    assert.equal(search.workers[0].id, id);
+    assert.equal(search.workers[0].reviewFlagCount, undefined);
+
+    await db.query("UPDATE reports SET created_at=NOW()-INTERVAL '31 days' WHERE id=$1", [
+      first.id
+    ]);
+    const aged = await dashboard();
+    assert.equal(aged.stats.flagged, 0);
+    assert.equal(aged.stats.reports, 4);
+    await db.query(
+      "UPDATE reports SET status='under_review', created_at=NOW()-INTERVAL '29 days' WHERE id=$1",
+      [first.id]
+    );
+    assert.equal((await dashboard()).stats.flagged, 1);
+    await request("/admin/reports/" + last.id, a, { status: "dismissed" }, "PATCH");
+    assert.equal((await dashboard()).stats.flagged, 0);
+    assert.equal(
+      (await request("/notifications", third.accessToken)).items[0].kind,
+      "report_dismissed"
+    );
+    await request(profile);
   });
 
   await t.test("refresh rotates and logout invalidates the session", async () => {

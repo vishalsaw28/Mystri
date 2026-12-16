@@ -1,11 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { AdminData, Complaint } from "@mystri/shared-types";
-import { getDatabasePool } from "../config/database.js";
 import { transaction } from "../db/transaction.js";
 import { requireAdmin, requireAuth } from "../middleware/auth.middleware.js";
 import { notify } from "../services/notification.service.js";
-import { workerSelect, toProfile, type WorkerRow } from "../services/worker.service.js";
+import { workerColumns, toProfile, type WorkerRow } from "../services/worker.service.js";
 import { endpoint } from "../utils/endpoint.js";
 import { HttpError } from "../utils/http-error.js";
 
@@ -16,39 +15,54 @@ const uuid = z.string().uuid();
 adminRouter.get(
   "/dashboard",
   endpoint(async (req): Promise<AdminData> => {
-    const pool = getDatabasePool();
     const page = z.coerce.number().int().min(1).max(100000).default(1).parse(req.query.page);
     const offset = (page - 1) * 20;
-    const stats = await pool.query<AdminData["stats"]>(`
-    SELECT COUNT(*)::int AS workers,
-      COUNT(*) FILTER (WHERE verification_status = 'submitted' AND NOT is_suspended)::int AS pending,
-      (SELECT COUNT(*)::int FROM consumer_profiles) AS consumers,
-      (SELECT COUNT(*)::int FROM contacts) AS contacts,
-      (SELECT COUNT(*)::int FROM reports WHERE status IN ('open', 'under_review')) AS reports
-    FROM workers WHERE NOT is_demo`);
-    const workers = await pool.query<WorkerRow & { is_suspended: boolean }>(
-      workerSelect +
-        `
-      WHERE NOT w.is_demo AND u.is_active
-      ORDER BY (w.verification_status = 'submitted') DESC, w.updated_at DESC, w.id
-      LIMIT 20 OFFSET $1`,
-      [offset]
-    );
-    const reports = await pool.query<Complaint>(
-      `
-    SELECT r.id, r.reason, r.description, w.id AS "workerId", w.name AS "workerName",
-           u.name AS reporter, r.created_at AS "createdAt"
-    FROM reports r JOIN users u ON u.id = r.reporter_id
-    JOIN users w ON r.reported_worker_id = w.id
-    WHERE r.status IN ('open', 'under_review')
-    ORDER BY r.created_at, r.id LIMIT 20 OFFSET $1`,
-      [offset]
-    );
-    return {
-      stats: stats.rows[0]!,
-      workers: workers.rows.map((row) => ({ ...toProfile(row), suspended: row.is_suspended })),
-      reports: reports.rows
-    };
+    return transaction(async (client) => {
+      // Read all three sections from the same snapshot, even if another admin closes a report.
+      await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
+      const stats = await client.query<AdminData["stats"]>(`
+        SELECT COUNT(*)::int AS workers,
+          COUNT(*) FILTER (WHERE verification_status = 'submitted' AND NOT is_suspended)::int AS pending,
+          (SELECT COUNT(*)::int FROM consumer_profiles) AS consumers,
+          (SELECT COUNT(*)::int FROM contacts) AS contacts,
+          (SELECT COUNT(*)::int FROM admin_review_flags) AS flagged,
+          (SELECT COUNT(*)::int FROM reports WHERE status IN ('open', 'under_review')) AS reports
+        FROM workers WHERE NOT is_demo`);
+      const workers = await client.query<
+        WorkerRow & { is_suspended: boolean; reviewFlagCount: number | null }
+      >(
+        `SELECT ${workerColumns}, f.reporter_count AS "reviewFlagCount"
+         FROM workers w JOIN users u ON u.id = w.id
+         LEFT JOIN admin_review_flags f ON f.worker_id = w.id
+         WHERE NOT w.is_demo AND u.is_active
+         ORDER BY (f.worker_id IS NOT NULL) DESC, (w.verification_status = 'submitted') DESC,
+                  w.updated_at DESC, w.id
+         LIMIT 20 OFFSET $1`,
+        [offset]
+      );
+      const reports = await client.query<Complaint>(
+        `SELECT r.id, r.reason, r.description, w.id AS "workerId", w.name AS "workerName",
+                u.name AS reporter, r.created_at AS "createdAt", listing.is_suspended AS suspended,
+                f.reporter_count AS "reviewFlagCount"
+         FROM reports r JOIN users u ON u.id = r.reporter_id
+         JOIN users w ON r.reported_worker_id = w.id
+         JOIN workers listing ON listing.id = r.reported_worker_id
+         LEFT JOIN admin_review_flags f ON f.worker_id = r.reported_worker_id
+         WHERE r.status IN ('open', 'under_review')
+         ORDER BY (f.worker_id IS NOT NULL) DESC, r.created_at, r.id
+         LIMIT 20 OFFSET $1`,
+        [offset]
+      );
+      return {
+        stats: stats.rows[0]!,
+        workers: workers.rows.map((row) => ({
+          ...toProfile(row),
+          suspended: row.is_suspended,
+          reviewFlagCount: row.reviewFlagCount
+        })),
+        reports: reports.rows
+      };
+    });
   })
 );
 

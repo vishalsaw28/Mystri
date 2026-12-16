@@ -28,7 +28,7 @@ All routes use `/api/v1`. Successful responses contain `success`, `message` and 
 | GET | `/reviews/:id?page=1` | Public reviews by worker ID |
 | PATCH | `/reviews/:id/hide` | Admin supplies boolean `hidden`. Rating is recalculated |
 | POST | `/reports` | Customer supplies `reportedWorkerId`, `reason` and optional `description` |
-| GET | `/admin/dashboard?page=1` | Admin counts, listings and open reports, 20 per page |
+| GET | `/admin/dashboard?page=1` | Admin counts, listings and open reports. Up to 20 of each per page, flagged listings and their reports first |
 | PATCH | `/admin/workers/:id/verify` | Admin sets `status` to verified or unverified |
 | PATCH | `/admin/workers/:id/suspend` | Admin supplies boolean `suspended` |
 | PATCH | `/admin/reports/:id` | Admin sets `status` to resolved or dismissed |
@@ -44,3 +44,9 @@ $result.data.workers | Select-Object name, locality, dailyRateInr
 Skill and city use case-insensitive exact matching. Locality is a substring. Optional filters include `locality`, `minRating`, `availableOnly`, `page` and `limit` (1–50). The API accepts latitude and longitude as a pair for both profiles and searches. PostGIS computes distance in metres where both locations exist. The web form currently uses city and neighbourhood.
 
 The API accepts one open report per customer and listing. Reasons are `fake_profile`, `no_show`, `overcharge`, `abusive`, `spam` and `other`. For executable request examples see the [integration suite](../apps/api/tests/integration.test.ts).
+
+## Admin review flags
+
+`stats.flagged` counts distinct listings with at least three different customers reporting them in the last 30 days. Only `open` and `under_review` reports qualify. A dashboard listing and each of its open reports include `reviewFlagCount` (the number of qualifying customers, or `null` below three) and `suspended` (boolean). The dashboard recalculates flags on each request. Public profiles and search results omit moderation data.
+
+Resolving or dismissing a report removes it from the count. A flag never changes the listing's visibility. Suspension and reinstatement require a separate admin request.

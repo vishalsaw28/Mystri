@@ -53,6 +53,12 @@ After you run `npm run db:migrate`, new contact requests, job changes, reviews a
 
 Opening one alert marks it as read. **Mark this page as read** only affects the displayed alerts, up to 20 at a time. Older alerts and new arrivals stay unread. The inbox stores event types and references. Names, job notes and phone numbers stay out of notification records. In-app alerts do not require an SMS provider.
 
+## How report flags work
+
+When **three different customers** have unresolved reports about the same worker from the last **30 days**, the admin dashboard puts that listing and its reports first. A flag is private to admins. The worker stays visible and customers can still contact them. An admin must explicitly choose **Suspend** to take a listing down for a complaint.
+
+Each customer can have one open report per listing. The [database view](apps/api/migrations/006_admin_review_flags.sql) counts open and under-review reports each time the dashboard loads. Resolved, dismissed and older reports no longer count toward the flag. Older unresolved reports remain available for review. Use **Refresh** to see the current queue.
+
 ## How the code fits together
 
 | Start here | What it does |
@@ -60,6 +66,7 @@ Opening one alert marks it as read. **Mark this page as read** only affects the 
 | [App.tsx](apps/web/src/App.tsx) | Chooses which screen or account dialog to display |
 | [Directory.tsx](apps/web/src/Directory.tsx) | Sends search filters and renders the results |
 | [Notifications.tsx](apps/web/src/Notifications.tsx) | Shows the bell, loads a page of alerts and links a job alert to the matching job |
+| [Admin.tsx](apps/web/src/Admin.tsx) | Displays flagged listings and keeps decisions about reports and suspensions separate |
 | [api.ts](apps/web/src/api.ts) | Sends requests, keeps access tokens in memory and coordinates refresh |
 | [API router](apps/api/src/routes/index.ts) | Connects each URL to its handler |
 | [Contact service](apps/api/src/services/contact.service.ts) | Checks the customer, locks the daily counter, creates the contact and queues a notification |

@@ -64,7 +64,7 @@ export function toProfile(row: WorkerRow): WorkerProfile {
   };
 }
 
-const workerColumns = `w.is_suspended, u.id, u.name, w.skill_category, w.skill_tags, w.years_experience, w.city,
+export const workerColumns = `w.is_suspended, u.id, u.name, w.skill_category, w.skill_tags, w.years_experience, w.city,
   w.locality, w.daily_rate_inr, w.hourly_rate_inr, w.availability_status, w.rating_avg, w.total_reviews,
   w.verification_status, w.is_demo, w.profile_photo_url, w.work_photo_urls, w.bio`;
 export const workerSelect =

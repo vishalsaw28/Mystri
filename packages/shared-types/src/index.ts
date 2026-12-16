@@ -110,12 +110,21 @@ export interface Complaint {
   description: string | null;
   workerId: string;
   workerName: string;
+  suspended: boolean;
+  reviewFlagCount: number | null;
   reporter: string;
   createdAt: string;
 }
 
 export interface AdminData {
-  stats: { workers: number; consumers: number; pending: number; reports: number; contacts: number };
-  workers: (WorkerProfile & { suspended: boolean })[];
+  stats: {
+    workers: number;
+    consumers: number;
+    pending: number;
+    reports: number;
+    contacts: number;
+    flagged: number;
+  };
+  workers: (WorkerProfile & { suspended: boolean; reviewFlagCount: number | null })[];
   reports: Complaint[];
 }

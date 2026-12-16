@@ -172,6 +172,65 @@ test("inbox retries when offline without signing the user out", async ({ page })
   await expect(page.getByText("No notifications yet.")).toBeVisible();
 });
 
+test("an admin can dismiss a flagged report without suspending the listing", async ({
+  page
+}, info) => {
+  const reports = ["Karan", "Deepa", "Simran"].map((reporter, index) => ({
+    id: String(index),
+    workerId: worker.id,
+    workerName: worker.name,
+    reporter,
+    createdAt: "2026-04-02T08:15:00Z",
+    reason: "no_show",
+    suspended: false
+  }));
+  const writes: string[] = [];
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split("/v1/")[1];
+    const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+    if (path === "auth/refresh") {
+      return ok({
+        user: { id: "admin", name: "Operator", role: "admin", profileCompleted: true },
+        accessToken: "test"
+      });
+    }
+    if (path === "admin/dashboard") {
+      const reviewFlagCount = reports.length >= 3 ? reports.length : null;
+      return ok({
+        stats: {
+          workers: 1,
+          pending: 0,
+          consumers: 3,
+          contacts: 3,
+          reports: reports.length,
+          flagged: reviewFlagCount ? 1 : 0
+        },
+        reports: reports.map((report) => ({ ...report, reviewFlagCount })),
+        workers: [{ ...worker, suspended: false, reviewFlagCount }]
+      });
+    }
+    if (request.method() === "PATCH" && path?.startsWith("admin/")) {
+      writes.push(path);
+      if (path === "admin/reports/0" && request.postDataJSON().status === "dismissed")
+        reports.shift();
+      return ok({});
+    }
+    return route.fallback();
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Operator" }).click();
+  const panel = page.getByRole("dialog");
+  await expect(panel.getByText("1 listing flagged.")).toBeVisible();
+  await expect(panel.getByText(/Flagged for review · 3 customers/)).toHaveCount(4);
+  await page.screenshot({ path: info.outputPath("flag.png"), animations: "disabled" });
+  await panel.getByRole("button", { name: "Dismiss" }).first().click();
+  await expect(panel.getByText("Open reports (2)")).toBeVisible();
+  await expect(panel.getByText(/Flagged for review/)).toHaveCount(0);
+  await expect(panel.getByText("Aarav Rao · verified")).toBeVisible();
+  expect(writes).toEqual(["admin/reports/0"]);
+});
+
 test("new workers can complete setup, set a rate and change availability", async ({ page }) => {
   let listing: Record<string, unknown> | null = null;
   await page.route("**/api/v1/**", async (route) => {
