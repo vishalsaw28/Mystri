@@ -69,6 +69,33 @@ export interface Job {
   reviewed: boolean;
 }
 
+export type NotificationKind =
+  | "contact_received"
+  | "job_started"
+  | "job_completed"
+  | "job_cancelled"
+  | "review_received"
+  | "listing_approved"
+  | "listing_declined"
+  | "listing_suspended"
+  | "listing_reinstated"
+  | "report_received"
+  | "report_resolved"
+  | "report_dismissed";
+
+export interface InboxItem {
+  id: string;
+  kind: NotificationKind;
+  contactId: string | null;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface InboxPage {
+  items: InboxItem[];
+  nextBefore: string | null;
+}
+
 export interface Review {
   id: string;
   name: string;

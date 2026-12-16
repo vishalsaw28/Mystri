@@ -2,6 +2,7 @@ import type { QueryResultRow } from "pg";
 import type { ContactMethod } from "@mystri/shared-types";
 import { getDatabasePool } from "../config/database.js";
 import { HttpError } from "../utils/http-error.js";
+import { notify } from "./notification.service.js";
 
 const DAILY_CONTACT_LIMIT = 10;
 
@@ -66,6 +67,7 @@ export async function createContact(consumerId: string, input: CreateContactInpu
     );
     const contact = result.rows[0]!;
     await client.query("INSERT INTO contact_notifications (contact_id) VALUES ($1)", [contact.id]);
+    await notify(client, contact.worker_id, "contact_received", contact.id);
     await client.query("COMMIT");
 
     return {

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { getDatabasePool } from "../config/database.js";
+import { transaction } from "../db/transaction.js";
 import { requireAuth, getAuthContext, requireAdmin } from "../middleware/auth.middleware.js";
 import {
   changeJob,
@@ -92,17 +92,23 @@ communityRouter.post(
       })
       .strict()
       .parse(req.body);
-    const result = await getDatabasePool().query<{ id: string }>(
-      `
+    return transaction(async (client) => {
+      const result = await client.query<{ id: string }>(
+        `
     INSERT INTO reports (reported_worker_id, reporter_id, reason, description)
     SELECT w.id, $2, $3, $4 FROM workers w JOIN users u ON u.id = w.id
     WHERE w.id = $1 AND NOT w.is_demo AND u.is_active
-      AND (w.verification_status = 'verified' OR EXISTS
+      AND ((w.verification_status = 'verified' AND NOT w.is_suspended) OR EXISTS
            (SELECT FROM contacts WHERE consumer_id = $2 AND worker_id = w.id))
     ON CONFLICT DO NOTHING RETURNING id`,
-      [input.reportedWorkerId, user.userId, input.reason, input.description || null]
-    );
-    if (!result.rowCount) throw new HttpError(409, "Listing unavailable or already reported");
-    return result.rows[0]!;
+        [input.reportedWorkerId, user.userId, input.reason, input.description || null]
+      );
+      if (!result.rowCount) throw new HttpError(409, "Listing unavailable or already reported");
+      await client.query(
+        `INSERT INTO notifications (recipient_id, kind)
+       SELECT id, 'report_received' FROM users WHERE role = 'admin' AND is_active`
+      );
+      return result.rows[0]!;
+    });
   })
 );

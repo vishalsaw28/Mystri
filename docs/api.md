@@ -9,6 +9,9 @@ All routes use `/api/v1`. Successful responses contain `success`, `message` and 
 | POST | `/auth/verify-otp` | `phone` and six-digit string `code` |
 | POST | `/auth/refresh`, `/auth/logout` | Rotates or revokes the HTTP-only refresh cookie |
 | GET | `/auth/me` | Current user |
+| GET | `/notifications` | Signed-in user's newest 20 events. Pass the returned `nextBefore` as `?before=...` for older items. A null cursor means the last page |
+| GET | `/notifications/unread` | Unread count for this account |
+| PATCH | `/notifications/read` | Send `{"ids":["42","41"]}` with 1–20 string IDs. Only this user's matching items change. Returns the remaining unread count |
 | POST | `/auth/profile` | One-time `name` and `role` of worker or consumer |
 | GET | `/search/workers` | Public filters below |
 | GET | `/search/skills`, `/search/cities?q=Ben` | Public suggestions |

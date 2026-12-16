@@ -5,6 +5,7 @@ import { join, basename } from "node:path";
 import test from "node:test";
 import { Pool } from "pg";
 import sharp from "sharp";
+import type { InboxItem } from "@mystri/shared-types";
 
 // Only touch a throwaway schema on a local database. Never deliver real SMS or upload externally.
 const url = new URL(
@@ -233,18 +234,55 @@ test("Mystri marketplace", async (t) => {
     }
   );
 
+  await t.test(
+    "inbox events belong to the recipient and retries do not duplicate them",
+    async () => {
+      const inbox = "/notifications";
+      await request(inbox, "", undefined, "GET", 401);
+      await request(inbox + "?before=9223372036854775808", c, undefined, "GET", 400);
+      await request(inbox + "/read", c, { ids: [] }, "PATCH", 400);
+      const items: InboxItem[] = (await request(inbox, w)).items;
+      assert.deepEqual(
+        items.map((item) => item.kind),
+        ["review_received", "job_completed", "contact_received", "listing_approved"]
+      );
+      assert.deepEqual(
+        (await request(inbox, c)).items.map((item: InboxItem) => item.kind),
+        ["review_received", "job_started"]
+      );
+      assert.deepEqual((await request(inbox, stranger.accessToken)).items, []);
+      assert.equal((await request(inbox + "/unread", w)).unread, 4);
+      assert.ok(!JSON.stringify(items).includes(worker.user.phone));
+      assert.ok(!JSON.stringify(items).includes("Great work"));
+      const ids = items.slice(0, 2).map((item) => item.id);
+      await request(inbox + "/read", stranger.accessToken, { ids }, "PATCH");
+      assert.equal((await request(inbox + "/unread", w)).unread, 4);
+      for (let i = 0; i < 2; i++) {
+        assert.equal((await request(inbox + "/read", w, { ids }, "PATCH")).unread, 2);
+      }
+      assert.deepEqual(
+        (await request(inbox, w)).items.map((item: InboxItem) => item.read),
+        [true, true, false, false]
+      );
+    }
+  );
+
   await t.test("daily reveal cap, report moderation and suspension", async () => {
     for (let i = 1; i < 10; i++) await request("/contacts", c, contact);
     await request("/contacts", c, contact, "POST", 429);
     const report = { reportedWorkerId: id, reason: "spam" };
     const saved = await request("/reports", c, report);
     await request("/reports", c, report, "POST", 409);
+    assert.equal((await request("/notifications/unread", a)).unread, 1);
+    assert.equal((await request("/notifications", a)).items[0].kind, "report_received");
     assert.equal((await request("/admin/dashboard", a)).stats.reports, 1);
     await request("/admin/reports/" + saved.id, a, { status: "resolved" }, "PATCH");
+    assert.equal((await request("/notifications", c)).items[0].kind, "report_resolved");
     await request(manage + "/suspend", a, { suspended: true }, "PATCH");
     await request(profile, "", undefined, "GET", 404);
     await request("/contacts", stranger.accessToken, contact, "POST", 404);
     await request(manage + "/suspend", a, { suspended: false }, "PATCH");
+    assert.equal((await request("/notifications", w)).items[0].kind, "listing_reinstated");
     await request(profile, w, { city: "Pune" }, "PATCH");
     await request("/workers/register", w, {
       city: "Pune",
@@ -253,6 +291,28 @@ test("Mystri marketplace", async (t) => {
     });
     assert.equal((await request("/workers/me", w)).profile.workPhotoUrls.length, 4);
     await request(profile, "", undefined, "GET", 404);
+  });
+
+  await t.test("new arrivals cannot shift or get cleared by an older inbox page", async () => {
+    const token = stranger.accessToken;
+    const insert = async (count: number) =>
+      db.query(
+        `INSERT INTO notifications (recipient_id, kind)
+       SELECT $1, 'report_dismissed' FROM generate_series(1, $2::int)`,
+        [stranger.user.id, count]
+      );
+    await insert(21);
+    const first = await request("/notifications", token);
+    assert.equal(first.items.length, 20);
+    await insert(1);
+    const ids = first.items.map((item: InboxItem) => item.id);
+    const second = await request("/notifications?before=" + first.nextBefore, token);
+    assert.equal(second.nextBefore, null);
+    assert.equal(second.items.length, 1);
+    assert.ok(!ids.includes(second.items[0].id));
+    const result = await request("/notifications/read", token, { ids }, "PATCH");
+    assert.equal(result.unread, 2);
+    assert.equal((await request("/notifications", token)).items[0].read, false);
   });
 
   await t.test("refresh rotates and logout invalidates the session", async () => {

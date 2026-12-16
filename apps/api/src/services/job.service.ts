@@ -4,6 +4,7 @@ import { getDatabasePool } from "../config/database.js";
 import { transaction } from "../db/transaction.js";
 import { HttpError } from "../utils/http-error.js";
 import type { AuthContext } from "./auth.service.js";
+import { notify } from "./notification.service.js";
 
 export async function jobsFor(userId: string, page: number, contactId?: string) {
   const result = await getDatabasePool().query<Job>(
@@ -35,17 +36,27 @@ export async function changeJob(
     );
   }
 
-  const result = await getDatabasePool().query(
-    `
+  return transaction(async (client) => {
+    const result = await client.query<{ recipient: string }>(
+      `
     UPDATE contacts SET status = $3::contact_status,
       completed_at = CASE WHEN $3::contact_status = 'completed' THEN NOW() END
     WHERE id = $1 AND $2 IN (consumer_id, worker_id)
       AND ((status = 'initiated' AND $3::contact_status IN ('in_progress', 'cancelled'))
-        OR (status = 'in_progress' AND $3::contact_status IN ('completed', 'cancelled')))`,
-    [id, user.userId, status]
-  );
-  if (!result.rowCount) throw new HttpError(409, "This job cannot be updated");
-  return { id, status };
+        OR (status = 'in_progress' AND $3::contact_status IN ('completed', 'cancelled')))
+    RETURNING CASE WHEN worker_id = $2 THEN consumer_id ELSE worker_id END AS recipient`,
+      [id, user.userId, status]
+    );
+    const job = result.rows[0];
+    if (!job) throw new HttpError(409, "This job cannot be updated");
+    const events = {
+      in_progress: "job_started",
+      completed: "job_completed",
+      cancelled: "job_cancelled"
+    } as const;
+    await notify(client, job.recipient, events[status], id);
+    return { id, status };
+  });
 }
 
 // Serialize edits to a worker's rating so concurrent jobs cannot lose an update.
@@ -100,6 +111,12 @@ export async function submitReview(
       [contactId]
     );
     if (fromCustomer) await recalculate(client, job.worker_id);
+    await notify(
+      client,
+      fromCustomer ? job.worker_id : job.consumer_id,
+      "review_received",
+      contactId
+    );
     return saved.rows[0]!;
   });
 }

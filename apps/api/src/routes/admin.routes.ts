@@ -2,7 +2,9 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AdminData, Complaint } from "@mystri/shared-types";
 import { getDatabasePool } from "../config/database.js";
+import { transaction } from "../db/transaction.js";
 import { requireAdmin, requireAuth } from "../middleware/auth.middleware.js";
+import { notify } from "../services/notification.service.js";
 import { workerSelect, toProfile, type WorkerRow } from "../services/worker.service.js";
 import { endpoint } from "../utils/endpoint.js";
 import { HttpError } from "../utils/http-error.js";
@@ -55,15 +57,18 @@ adminRouter.patch(
   endpoint(async (req) => {
     const id = uuid.parse(req.params.id);
     const status = z.enum(["verified", "unverified"]).parse(req.body?.status);
-    const result = await getDatabasePool().query(
-      `
-    UPDATE workers SET verification_status = $2, updated_at = NOW()
-    WHERE id = $1 AND NOT is_demo AND NOT is_suspended
-    AND ($2::verification_status = 'unverified' OR profile_photo_url IS NOT NULL)`,
-      [id, status]
-    );
-    if (!result.rowCount)
-      throw new HttpError(409, "Approval requires an active profile with a portrait");
+    await transaction(async (client) => {
+      const result = await client.query(
+        `UPDATE workers SET verification_status = $2, updated_at = NOW()
+         WHERE id = $1 AND NOT is_demo AND NOT is_suspended
+           AND verification_status <> $2::verification_status
+           AND ($2::verification_status = 'unverified' OR profile_photo_url IS NOT NULL)`,
+        [id, status]
+      );
+      if (!result.rowCount)
+        throw new HttpError(409, "Listing already updated or missing an eligible portrait");
+      await notify(client, id, status === "verified" ? "listing_approved" : "listing_declined");
+    });
     return { id, status };
   })
 );
@@ -73,13 +78,15 @@ adminRouter.patch(
   endpoint(async (req) => {
     const id = uuid.parse(req.params.id);
     const suspended = z.boolean().parse(req.body?.suspended);
-    const result = await getDatabasePool().query(
-      `
-    UPDATE workers SET is_suspended = $2, updated_at = NOW()
-    WHERE id = $1 AND NOT is_demo`,
-      [id, suspended]
-    );
-    if (!result.rowCount) throw new HttpError(404, "Worker not found");
+    await transaction(async (client) => {
+      const result = await client.query(
+        `UPDATE workers SET is_suspended = $2, updated_at = NOW()
+         WHERE id = $1 AND NOT is_demo AND is_suspended <> $2`,
+        [id, suspended]
+      );
+      if (!result.rowCount) throw new HttpError(409, "Worker unavailable or already updated");
+      await notify(client, id, suspended ? "listing_suspended" : "listing_reinstated");
+    });
     return { id, suspended };
   })
 );
@@ -89,12 +96,20 @@ adminRouter.patch(
   endpoint(async (req) => {
     const id = uuid.parse(req.params.id);
     const status = z.enum(["resolved", "dismissed"]).parse(req.body?.status);
-    const result = await getDatabasePool().query(
-      `
-    UPDATE reports SET status = $2 WHERE id = $1 AND status IN ('open', 'under_review')`,
-      [id, status]
-    );
-    if (!result.rowCount) throw new HttpError(409, "Report unavailable or already handled");
+    await transaction(async (client) => {
+      const result = await client.query<{ reporter_id: string }>(
+        `UPDATE reports SET status = $2 WHERE id = $1 AND status IN ('open', 'under_review')
+         RETURNING reporter_id`,
+        [id, status]
+      );
+      const report = result.rows[0];
+      if (!report) throw new HttpError(409, "Report unavailable or already handled");
+      await notify(
+        client,
+        report.reporter_id,
+        status === "resolved" ? "report_resolved" : "report_dismissed"
+      );
+    });
     return { id, status };
   })
 );

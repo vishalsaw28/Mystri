@@ -7,6 +7,7 @@ import { workerRouter } from "./worker.routes.js";
 
 import { communityRouter } from "./community.routes.js";
 import { adminRouter } from "./admin.routes.js";
+import { notificationRouter } from "./notification.routes.js";
 
 const router = Router();
 
@@ -40,6 +41,7 @@ router.use("/contacts", contactRouter);
 router.use("/workers", workerRouter);
 router.use("/search", searchRouter);
 router.use("/admin", adminRouter);
+router.use("/notifications", notificationRouter);
 router.use(communityRouter);
 
 export { router as apiV1Router };

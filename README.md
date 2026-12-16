@@ -57,6 +57,7 @@ The enrollment command creates a new admin record and refuses to promote an exis
 | [API router](apps/api/src/routes/index.ts) | Connects each URL to its handler |
 | [Contact service](apps/api/src/services/contact.service.ts) | Checks the customer, locks the daily counter, creates the contact and queues a notification |
 | [Job service](apps/api/src/services/job.service.ts) | Enforces who can start, complete and review a job |
+| [Notification service](apps/api/src/services/notification.service.ts) | Saves job and moderation events with their originating changes and limits inbox reads to the signed-in user |
 | [Migrations](apps/api/migrations) | Defines tables, indexes and constraints in numbered SQL files |
 | [Shared types](packages/shared-types/src/index.ts) | Describes the data exchanged by React and Express |
 
