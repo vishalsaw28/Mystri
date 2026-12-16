@@ -2,7 +2,7 @@
 
 Mystri helps people find skilled workers around Bengaluru, compare rates and contact them directly by phone or WhatsApp. Workers keep their full pay. The two parties agree on the job and price themselves.
 
-**Status** · Phase 1 web app for local testing. Live SMS, cloud media, hosting and operational checks still need staging verification. This branch replaces the older MongoDB implementation with a TypeScript workspace backed by PostgreSQL. It does not import MongoDB accounts, images or passwords. See the [release checklist](docs/release.md) before switching a live environment.
+**Status** · Phase 1 web app with Phase 2 features in progress. Live SMS, cloud media, hosting and operational checks still need staging verification. This branch replaces the older MongoDB implementation with a TypeScript workspace backed by PostgreSQL. It does not import MongoDB accounts, images or passwords. See the [release checklist](docs/release.md) before switching a live environment.
 
 ## Run it locally
 
@@ -35,8 +35,8 @@ For a local rehearsal, leave `OTP_DELIVERY_MODE=console` and Cloudinary fields b
 1. **Worker** — Choose **I offer a service**, verify your number and save your name and role. Add a trade, city, experience, rates and a portrait. Add up to five work samples. Open your name in the header to revisit the dashboard.
 2. **Admin** — Enroll a separate, unused phone number from a second terminal with the commands below. Sign in with it, open the account menu, inspect the listing and click **Approve**. The public badge means the listing was reviewed. It does not assert government identity verification.
 3. **Customer** — Search for the trade and city you used. Choose **Contact**, sign in as a customer and confirm a phone or WhatsApp reveal. The worker receives the name and optional job note. In development the API logs a notification event.
-4. **Worker** — Open **My jobs**, refresh and click **Start job**.
-5. **Customer** — Refresh **My jobs**, choose **Confirm completion** and submit a rating. Each party may review the completed job once. Customer reviews update the public worker rating. Reviews about customers remain private.
+4. **Worker** — Open the bell next to your name and choose **A customer requested your contact details**. Read the job note and click **Start job**.
+5. **Customer** — Open the job from the bell or **My jobs**, choose **Confirm completion** and submit a rating. Each party may review the completed job once. Customer reviews update the public worker rating. Reviews about customers remain private.
 6. **Moderation** — A customer can report a listing. The admin can resolve or dismiss a report and separately suspend or reinstate a listing. Edits to a profile or new photos return it to the approval queue. Changing availability keeps its approval.
 
 ```powershell
@@ -47,12 +47,19 @@ Remove-Item Env:ADMIN_PHONE
 
 The enrollment command creates a new admin record and refuses to promote an existing user. No admin password or default admin number is shipped. Keep database and terminal access restricted.
 
+## How notifications work
+
+After you run `npm run db:migrate`, new contact requests, job changes, reviews and moderation decisions appear in the relevant accounts. There is no backfill for earlier activity. The bell checks the unread count once a minute while the tab is visible and when you return to the tab. Open the inbox and click **Refresh** to check immediately.
+
+Opening one alert marks it as read. **Mark this page as read** only affects the displayed alerts, up to 20 at a time. Older alerts and new arrivals stay unread. The inbox stores event types and references. Names, job notes and phone numbers stay out of notification records. In-app alerts do not require an SMS provider.
+
 ## How the code fits together
 
 | Start here | What it does |
 | --- | --- |
 | [App.tsx](apps/web/src/App.tsx) | Chooses which screen or account dialog to display |
 | [Directory.tsx](apps/web/src/Directory.tsx) | Sends search filters and renders the results |
+| [Notifications.tsx](apps/web/src/Notifications.tsx) | Shows the bell, loads a page of alerts and links a job alert to the matching job |
 | [api.ts](apps/web/src/api.ts) | Sends requests, keeps access tokens in memory and coordinates refresh |
 | [API router](apps/api/src/routes/index.ts) | Connects each URL to its handler |
 | [Contact service](apps/api/src/services/contact.service.ts) | Checks the customer, locks the daily counter, creates the contact and queues a notification |
@@ -87,4 +94,4 @@ Run the databases before integration tests. The suite defaults to the local Comp
 
 ## API and roadmap
 
-See the [HTTP reference](docs/api.md) and [release checklist](docs/release.md). The current UI is in English. Future work includes Hindi, abuse monitoring, notifications beyond contact events, saved workers, chat, payments and mobile apps. Mystri currently collects no identity documents and handles no payments.
+See the [HTTP reference](docs/api.md) and [release checklist](docs/release.md). The current UI is in English. Future work includes Hindi, abuse monitoring, push notifications, saved workers, chat, payments and mobile apps. Mystri currently collects no identity documents and handles no payments.

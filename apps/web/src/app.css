@@ -2131,9 +2131,26 @@ button:disabled {
   outline-offset: 4px;
   border-radius: 10px;
 }
+.header-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .header-action {
-  max-width: 50%;
+  max-width: min(135px, 31vw);
+}
+.header-action span {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header-action svg {
+  flex-shrink: 0;
+}
+@media (min-width: 681px) and (max-width: 800px) {
+  .desktop-nav {
+    gap: 15px;
+  }
 }
 @media (max-width: 680px) {
   .hero-copy h1 {

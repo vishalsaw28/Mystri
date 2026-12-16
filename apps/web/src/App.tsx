@@ -17,10 +17,14 @@ import { Directory } from "./Directory";
 import { Profile, Contact } from "./Profile";
 import { WorkerEditor } from "./WorkerEditor";
 import { Jobs } from "./Jobs";
+import { Inbox, NotificationBell } from "./Notifications";
 import { Admin } from "./Admin";
 import { Modal, useAction } from "./ui";
 
-type Panel = { kind: "account" } | { kind: "profile" | "contact"; worker: WorkerProfile };
+type Panel =
+  | { kind: "account" | "inbox" }
+  | { kind: "job"; contactId: string }
+  | { kind: "profile" | "contact"; worker: WorkerProfile };
 
 export default function App() {
   const [authUser, setUser] = useState<User | null>(null);
@@ -70,17 +74,26 @@ export default function App() {
           <a href="#how-it-works">How it works</a>
           <a href="#for-workers">For workers</a>
         </nav>
-        <button className="header-action" disabled={!loaded} onClick={() => openAccount(false)}>
-          {authUser?.name ? (
-            <>
-              <UserRound size={17} /> {authUser.name.split(" ")[0]}
-            </>
-          ) : (
-            <>
-              Sign in <ArrowRight size={16} />
-            </>
+        <div className="header-tools">
+          {authUser?.profileCompleted && (
+            <NotificationBell
+              key={authUser.id}
+              active={panel?.kind === "inbox"}
+              open={() => setPanel({ kind: "inbox" })}
+            />
           )}
-        </button>
+          <button className="header-action" disabled={!loaded} onClick={() => openAccount(false)}>
+            {authUser?.name ? (
+              <>
+                <UserRound size={17} /> <span>{authUser.name.split(" ")[0]}</span>
+              </>
+            ) : (
+              <>
+                Sign in <ArrowRight size={16} />
+              </>
+            )}
+          </button>
+        </div>
       </header>
 
       <main id="top">
@@ -247,7 +260,7 @@ export default function App() {
       </footer>
 
       {panel && (
-        <Modal close={close} key={panel.kind}>
+        <Modal close={close} key={panel.kind + (authUser?.id ?? "")}>
           {panel.kind === "profile" ? (
             <Profile worker={panel.worker} user={authUser} contact={contact} />
           ) : !loaded ? (
@@ -260,6 +273,23 @@ export default function App() {
                   Sign out
                 </button>
               )}
+            </>
+          ) : panel.kind === "inbox" ? (
+            <Inbox
+              open={(contactId) =>
+                setPanel((current) => {
+                  if (current !== panel) return current;
+                  return contactId ? { kind: "job", contactId } : { kind: "account" };
+                })
+              }
+            />
+          ) : panel.kind === "job" ? (
+            <>
+              <h2 id="dialog-title">Job details</h2>
+              <Jobs user={authUser} changed={changed} contactId={panel.contactId} />
+              <button className="text-button" onClick={() => openAccount(false)}>
+                My account
+              </button>
             </>
           ) : panel.kind === "contact" && authUser.role === "consumer" ? (
             <Contact worker={panel.worker} close={close} />

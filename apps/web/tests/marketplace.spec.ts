@@ -29,6 +29,8 @@ test.beforeEach(async ({ page }) => {
         pagination: { total: match ? 1 : 0, pageCount: 1 }
       },
       "reviews/sample": { reviews: [] },
+      "notifications/unread": { unread: 0 },
+      notifications: { items: [], nextBefore: null },
       "auth/send-otp": { phone: "+91******12", deliveryMode: "console" },
       "auth/verify-otp": {
         user: { id: "test", name: "Customer", role: "consumer", profileCompleted: true },
@@ -78,6 +80,96 @@ test("built shell can reopen offline", async ({ page, context }) => {
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByRole("heading", { name: /Skilled hands/ })).toBeVisible();
+});
+
+test("inbox opens the right job and marks only the displayed alerts", async ({ page }, info) => {
+  const createdAt = "2026-04-02T08:15:00Z";
+  const items = [
+    { id: "3", kind: "contact_received", contactId: "job-a", createdAt, read: false },
+    { id: "2", kind: "listing_approved", contactId: null, createdAt, read: false },
+    { id: "1", kind: "review_received", contactId: "job-b", createdAt, read: false }
+  ];
+  const writes: string[][] = [];
+  const unread = () => items.filter((item) => !item.read).length;
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+    switch (url.pathname.split("/v1/")[1]) {
+      case "auth/refresh":
+        return ok({
+          user: { id: "worker-id", name: "Aarav", role: "worker", profileCompleted: true },
+          accessToken: "test"
+        });
+      case "notifications/unread":
+        return ok({ unread: unread() });
+      case "notifications":
+        return url.searchParams.get("before") === "2"
+          ? ok({ items: items.slice(2), nextBefore: null })
+          : ok({ items: items.slice(0, 2), nextBefore: "2" });
+      case "notifications/read": {
+        const { ids } = request.postDataJSON();
+        expect(request.method()).toBe("PATCH");
+        writes.push(ids);
+        for (const item of items) if (ids.includes(item.id)) item.read = true;
+        return ok({ unread: unread() });
+      }
+      case "contacts/job-a":
+        return ok({
+          job: {
+            id: "job-a",
+            contactedAt: createdAt,
+            consumerName: "Meera",
+            description: "Repair a tap",
+            status: "initiated"
+          }
+        });
+      default:
+        return route.fallback();
+    }
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Notifications, 3 unread" }).click();
+  const panel = page.getByRole("dialog");
+  const contact = panel.getByRole("button", { name: /customer requested/ });
+  await expect(contact).toBeVisible();
+  await expect(panel).toBeInViewport({ ratio: 0.99 });
+  await page.screenshot({ path: info.outputPath("inbox.png"), animations: "disabled" });
+  await contact.click();
+  await expect(panel).toContainText("Repair a tap");
+  await expect(panel.getByRole("button", { name: "Start job" })).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Notifications, 2 unread" }).click();
+  await panel.getByRole("button", { name: "Mark this page as read" }).click();
+  await expect(panel.getByText("Unread")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Older" }).click();
+  await expect(panel.getByText("You received a review")).toBeVisible();
+  await expect(panel.getByText("Unread")).toHaveCount(1);
+  await panel.getByRole("button", { name: "Newest" }).click();
+  await expect(contact).toBeVisible();
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "Notifications, 1 unread" })).toBeVisible();
+  expect(writes).toEqual([["3"], ["2"]]);
+});
+
+test("inbox retries when offline without signing the user out", async ({ page }) => {
+  await page.route("**/api/v1/auth/refresh", (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          user: { id: "customer-id", name: "Meera", role: "consumer", profileCompleted: true },
+          accessToken: "test"
+        }
+      }
+    })
+  );
+  await page.route("**/api/v1/notifications", (route) => route.abort(), { times: 1 });
+  await page.goto("/");
+  await page.getByRole("button", { name: /Notifications/ }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not load");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("No notifications yet.")).toBeVisible();
 });
 
 test("new workers can complete setup, set a rate and change availability", async ({ page }) => {

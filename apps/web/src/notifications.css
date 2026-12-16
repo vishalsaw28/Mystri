@@ -1,0 +1,71 @@
+.notification-bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid #bdcbbf;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--green-dark);
+  cursor: pointer;
+}
+.notification-bell:hover {
+  background: var(--green-soft);
+}
+.notification-bell span {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  min-width: 21px;
+  padding: 2px 4px;
+  border: 2px solid var(--cream);
+  border-radius: 12px;
+  background: var(--green);
+  color: white;
+  font-size: 11px;
+  font-weight: 700;
+}
+.inbox-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.inbox-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: white;
+  text-align: left;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.inbox-item.unread {
+  background: var(--green-soft);
+  font-weight: 600;
+}
+.inbox-item:hover {
+  border-color: var(--green);
+}
+.inbox-item svg {
+  flex-shrink: 0;
+  color: var(--green);
+}
+.inbox-item small {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #52655a;
+}
+.inbox-item b {
+  margin-right: 8px;
+  color: var(--green);
+}

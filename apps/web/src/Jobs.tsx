@@ -4,7 +4,13 @@ import { api } from "./api";
 import { Pager, useAction } from "./ui";
 import { Report } from "./Profile";
 
-export function Jobs({ user, changed }: { user: User; changed: () => void }) {
+interface JobsProps {
+  user: User;
+  changed: () => void;
+  contactId?: string;
+}
+
+export function Jobs({ user, changed, contactId }: JobsProps) {
   const [jobs, setJobs] = useState<Job[]>();
   const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
@@ -15,9 +21,12 @@ export function Jobs({ user, changed }: { user: User; changed: () => void }) {
   useEffect(() => {
     let current = true;
     setFailed(false);
-    void api<{ jobs: Job[] }>("/contacts?page=" + page)
+    const request = contactId
+      ? api<{ job: Job }>("/contacts/" + contactId).then(({ job }) => [job])
+      : api<{ jobs: Job[] }>("/contacts?page=" + page).then(({ jobs }) => jobs);
+    void request
       .then((result) => {
-        if (current) setJobs(result.jobs);
+        if (current) setJobs(result);
       })
       .catch(() => {
         if (current) setFailed(true);
@@ -25,7 +34,7 @@ export function Jobs({ user, changed }: { user: User; changed: () => void }) {
     return () => {
       current = false;
     };
-  }, [page, version]);
+  }, [page, version, contactId]);
 
   function update(job: Job, status: string) {
     void run(async () => {
@@ -37,7 +46,7 @@ export function Jobs({ user, changed }: { user: User; changed: () => void }) {
   return (
     <>
       <div className="actions account-line">
-        <h3>My jobs</h3>
+        <h3>{contactId ? "Job status" : "My jobs"}</h3>
         <button className="text-button" onClick={() => setVersion((v) => v + 1)}>
           Refresh
         </button>
