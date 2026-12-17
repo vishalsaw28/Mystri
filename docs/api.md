@@ -57,3 +57,5 @@ Resolving or dismissing a report removes it from the count. A flag never changes
 ## Private completion photos
 
 The API resizes each photo to fit within 1000 × 1000 pixels, removes metadata and stores up to 1 MiB of WebP data in PostgreSQL. A failed replacement preserves the existing image. Requests from unrelated accounts, including admins, return 404. No public media URL is issued. The app can show a photo only after an authenticated fetch. Deleting it prevents new downloads. It cannot remove copies already saved by the other participant.
+
+With [migration 008](../apps/api/migrations/008_job_photo_notifications.sql), a successful `PUT` creates a `job_photo_shared` inbox item for the worker if one does not already exist. It contains the job's `contactId` and standard inbox fields. The photo and alert are saved in one transaction. Retries and replacements preserve the alert ID, timestamp and read status. A successful `DELETE` removes both the photo and the alert. Sharing again creates a new unread alert. The migration sends no alerts for existing photos.

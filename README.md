@@ -49,7 +49,7 @@ The enrollment command creates a new admin record and refuses to promote an exis
 
 ## How notifications work
 
-After you run `npm run db:migrate`, new contact requests, job changes, reviews and moderation decisions appear in the relevant accounts. There is no backfill for earlier activity. The bell checks the unread count once a minute while the tab is visible and when you return to the tab. Open the inbox and click **Refresh** to check immediately.
+After you run `npm run db:migrate`, new contact requests, job changes, shared completion photos, reviews and moderation decisions trigger in-app alerts. There is no backfill for earlier activity. The bell checks the unread count once a minute while the tab is visible and when you return to the tab. Open the inbox and click **Refresh** to check immediately.
 
 Opening one alert marks it as read. **Mark this page as read** only affects the displayed alerts, up to 20 at a time. Older alerts and new arrivals stay unread. The inbox stores event types and references. Names, job notes and phone numbers stay out of notification records. In-app alerts do not require an SMS provider.
 
@@ -63,7 +63,9 @@ Each customer can have one open report per listing. The [database view](apps/api
 
 After confirming completion, a customer can share one optional photo from **My jobs**. Choose **Add completion photo**, select a JPEG, PNG or WebP up to 5 MB and 25 megapixels and check the local preview. Nothing uploads until you choose **Share photo**. Avoid faces, documents and addresses. The customer can replace or remove the photo later.
 
-The worker can use **Refresh** in **My jobs**, then **View completion photo**. Refresh also reloads an open photo after a replacement or a failed download. Only these two participants can fetch the image through Mystri. The API strips image metadata, converts the image to WebP and keeps it in PostgreSQL without a public URL. Removing a photo stops future downloads. Anyone who already saw it could have saved a copy.
+The worker can open **Your customer shared a completion photo** from the bell or find the job under **My jobs**. Choose **View completion photo** to download and display the image. Opening the alert alone shows only the job details. Replacing the photo keeps the same alert and its read status. Use **Refresh** to reload an open photo after a replacement or a failed download.
+
+Only the two job participants can fetch the image through Mystri. The API strips image metadata, converts the image to WebP and keeps it in PostgreSQL without a public URL. Removing a photo clears its alert and stops future downloads. Anyone who already saw it could have saved a copy.
 
 ## How the code fits together
 

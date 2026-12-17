@@ -302,6 +302,64 @@ function photoFixture(width = 160) {
     .toBuffer();
 }
 
+test("a photo alert opens the job without downloading the private image", async ({ page }) => {
+  const alert = {
+    id: "21",
+    kind: "job_photo_shared",
+    contactId: completedJob.id,
+    createdAt: "2026-04-02T08:15:00Z",
+    read: false
+  };
+  let downloads = 0;
+  let hasPhoto = true;
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+    switch (new URL(request.url()).pathname.split("/v1/")[1]) {
+      case "auth/refresh":
+        return ok({
+          user: { id: worker.id, name: "Aarav", role: "worker", profileCompleted: true },
+          accessToken: "worker"
+        });
+      case "notifications/unread":
+        return ok({ unread: alert.read ? 0 : 1 });
+      case "notifications":
+        return ok({ items: [alert], nextBefore: null });
+      case "notifications/read":
+        expect(request.postDataJSON()).toEqual({ ids: [alert.id] });
+        alert.read = true;
+        return ok({ unread: 0 });
+      case "contacts/done":
+        return ok({ job: { ...completedJob, hasPhoto } });
+      case "contacts/done/photo":
+        downloads++;
+        expect(request.headers().authorization).toBe("Bearer worker");
+        return route.fulfill({ body: await photoFixture(), contentType: "image/webp" });
+      default:
+        return route.fallback();
+    }
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Notifications, 1 unread" }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("button", { name: /shared a completion photo/ }).click();
+  await expect(panel).toContainText(completedJob.description);
+  expect(alert.read).toBe(true);
+  const view = panel.getByRole("button", { name: "View completion photo" });
+  await expect(view).toBeVisible();
+  expect(downloads).toBe(0);
+  await view.click();
+  await expect(panel.getByAltText("Completed work")).toBeVisible();
+  expect(downloads).toBe(1);
+
+  hasPhoto = false;
+  await panel.getByRole("button", { name: "Refresh" }).click();
+  await expect(panel).toContainText("This photo is no longer shared.");
+  await expect(view).toHaveCount(0);
+  await expect(panel.getByAltText("Completed work")).toHaveCount(0);
+  expect(downloads).toBe(1);
+});
+
 test("completion photos need a preview and an explicit share, workers can only view", async ({
   page
 }, info) => {

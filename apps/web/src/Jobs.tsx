@@ -9,9 +9,10 @@ interface JobsProps {
   user: User;
   changed: () => void;
   contactId?: string;
+  fromPhotoAlert?: boolean;
 }
 
-export function Jobs({ user, changed, contactId }: JobsProps) {
+export function Jobs({ user, changed, contactId, fromPhotoAlert }: JobsProps) {
   const [jobs, setJobs] = useState<Job[]>();
   const [page, setPage] = useState(1);
   const [version, setVersion] = useState(0);
@@ -105,6 +106,9 @@ export function Jobs({ user, changed, contactId }: JobsProps) {
                 </button>
               )}
             </div>
+            {fromPhotoAlert && !job.hasPhoto && (
+              <p role="status">This photo is no longer shared.</p>
+            )}
             {job.status === "completed" && (!worker || job.hasPhoto) && (
               <JobPhoto
                 job={job}

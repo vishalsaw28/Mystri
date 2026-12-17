@@ -23,7 +23,7 @@ import { Modal, useAction } from "./ui";
 
 type Panel =
   | { kind: "account" | "inbox" }
-  | { kind: "job"; contactId: string }
+  | { kind: "job"; contactId: string; fromPhotoAlert: boolean }
   | { kind: "profile" | "contact"; worker: WorkerProfile };
 
 export default function App() {
@@ -276,17 +276,24 @@ export default function App() {
             </>
           ) : panel.kind === "inbox" ? (
             <Inbox
-              open={(contactId) =>
+              open={({ contactId, kind }) =>
                 setPanel((current) => {
                   if (current !== panel) return current;
-                  return contactId ? { kind: "job", contactId } : { kind: "account" };
+                  return contactId
+                    ? { kind: "job", contactId, fromPhotoAlert: kind === "job_photo_shared" }
+                    : { kind: "account" };
                 })
               }
             />
           ) : panel.kind === "job" ? (
             <>
               <h2 id="dialog-title">Job details</h2>
-              <Jobs user={authUser} changed={changed} contactId={panel.contactId} />
+              <Jobs
+                user={authUser}
+                changed={changed}
+                contactId={panel.contactId}
+                fromPhotoAlert={panel.fromPhotoAlert}
+              />
               <button className="text-button" onClick={() => openAccount(false)}>
                 My account
               </button>

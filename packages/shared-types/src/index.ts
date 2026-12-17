@@ -74,6 +74,7 @@ export type NotificationKind =
   | "contact_received"
   | "job_started"
   | "job_completed"
+  | "job_photo_shared"
   | "job_cancelled"
   | "review_received"
   | "listing_approved"

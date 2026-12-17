@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bell, ChevronRight } from "lucide-react";
-import type { InboxPage, NotificationKind } from "@mystri/shared-types";
+import type { InboxItem, InboxPage, NotificationKind } from "@mystri/shared-types";
 import { api } from "./api";
 import { useAction } from "./ui";
 import "./notifications.css";
@@ -9,6 +9,7 @@ const messages: Record<NotificationKind, string> = {
   contact_received: "A customer requested your contact details",
   job_started: "Your worker started the job",
   job_completed: "Your customer confirmed the job is complete",
+  job_photo_shared: "Your customer shared a completion photo",
   job_cancelled: "The other person cancelled the job",
   review_received: "You received a review",
   listing_approved: "Your listing was approved",
@@ -63,7 +64,7 @@ export function NotificationBell({ active, open }: { active: boolean; open: () =
   );
 }
 
-export function Inbox({ open }: { open: (contactId: string | null) => void }) {
+export function Inbox({ open }: { open: (item: InboxItem) => void }) {
   const [page, setPage] = useState<InboxPage>();
   const [failed, setFailed] = useState(false);
   const [before, setBefore] = useState<string | null>(null);
@@ -126,7 +127,7 @@ export function Inbox({ open }: { open: (contactId: string | null) => void }) {
                 onClick={() =>
                   void run(async () => {
                     if (!item.read) await api("/notifications/read", "PATCH", { ids: [item.id] });
-                    open(item.contactId);
+                    open(item);
                   })
                 }
               >

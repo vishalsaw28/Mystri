@@ -291,6 +291,51 @@ test("Mystri marketplace", async (t) => {
     }
   );
 
+  await t.test("a shared photo gets one private worker alert until removal", async () => {
+    const jobId = (await request("/contacts", c)).jobs[0].id;
+    const photo = "/contacts/" + jobId + "/photo";
+    const source = await sharp({
+      create: { width: 80, height: 60, channels: 3, background: "green" }
+    })
+      .png()
+      .toBuffer();
+    async function alerts(token: string): Promise<InboxItem[]> {
+      const { items } = await request("/notifications", token);
+      return items.filter((item: InboxItem) => item.kind === "job_photo_shared");
+    }
+    const unread = async () => (await request("/notifications/unread", w)).unread;
+    const initial = await unread();
+    await request(photo, c, Buffer.from("invalid"), "PUT", 415);
+    await request(photo, stranger.accessToken, source, "PUT", 404);
+    assert.deepEqual(await alerts(w), []);
+
+    await Promise.all([request(photo, c, source, "PUT"), request(photo, c, source, "PUT")]);
+    const shared = await alerts(w);
+    assert.equal(shared.length, 1);
+    const item = shared[0]!;
+    assert.equal(item.contactId, jobId);
+    assert.equal(item.read, false);
+    assert.deepEqual(Object.keys(item).sort(), ["contactId", "createdAt", "id", "kind", "read"]);
+    assert.equal(await unread(), initial + 1);
+    for (const token of [a, c, stranger.accessToken]) assert.deepEqual(await alerts(token), []);
+
+    await request("/notifications/read", w, { ids: [item.id] }, "PATCH");
+    const replacement = await sharp(source).resize(40).png().toBuffer();
+    await request(photo, c, replacement, "PUT");
+    await request(photo, w, undefined, "DELETE", 404);
+    assert.deepEqual(await alerts(w), [{ ...item, read: true }]);
+    assert.equal(await unread(), initial);
+    await request(photo, c, undefined, "DELETE");
+    assert.deepEqual(await alerts(w), []);
+
+    await request(photo, c, source, "PUT");
+    const [newAlert] = await alerts(w);
+    assert.ok(newAlert && newAlert.id !== item.id && !newAlert.read);
+    await request(photo, c, undefined, "DELETE");
+    assert.equal(await unread(), initial);
+    assert.deepEqual(await alerts(w), []);
+  });
+
   await t.test(
     "inbox events belong to the recipient and retries do not duplicate them",
     async () => {

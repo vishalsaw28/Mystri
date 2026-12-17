@@ -1,4 +1,5 @@
 import { getDatabasePool } from "../config/database.js";
+import { transaction } from "../db/transaction.js";
 import { HttpError } from "../utils/http-error.js";
 import { processImage } from "./photo.service.js";
 
@@ -15,14 +16,23 @@ export async function saveJobPhoto(customerId: string, jobId: string, image: Buf
   if (webp.length > 1024 * 1024) {
     throw new HttpError(413, "The processed photo is too large. Choose a smaller image.");
   }
-  const result = await pool.query(
-    `INSERT INTO job_photos (contact_id, webp)
-     SELECT id, $3 FROM contacts WHERE id = $1 AND consumer_id = $2 AND status = 'completed'
-     ON CONFLICT (contact_id) DO UPDATE SET webp = EXCLUDED.webp, uploaded_at = NOW()`,
-    [jobId, customerId, webp]
-  );
-  if (!result.rowCount) throw new HttpError(404, "Completed job not found");
-  return { hasPhoto: true };
+  return transaction(async (client) => {
+    const result = await client.query(
+      `INSERT INTO job_photos (contact_id, webp)
+       SELECT id, $3 FROM contacts WHERE id = $1 AND consumer_id = $2 AND status = 'completed'
+       ON CONFLICT (contact_id) DO UPDATE SET webp = EXCLUDED.webp, uploaded_at = NOW()`,
+      [jobId, customerId, webp]
+    );
+    if (!result.rowCount) throw new HttpError(404, "Completed job not found");
+
+    await client.query(
+      `INSERT INTO notifications (recipient_id, kind, contact_id)
+       SELECT worker_id, 'job_photo_shared', id FROM contacts WHERE id = $1
+       ON CONFLICT (contact_id) WHERE kind = 'job_photo_shared' DO NOTHING`,
+      [jobId]
+    );
+    return { hasPhoto: true };
+  });
 }
 
 export async function getJobPhoto(userId: string, jobId: string) {
@@ -36,11 +46,17 @@ export async function getJobPhoto(userId: string, jobId: string) {
 }
 
 export async function removeJobPhoto(customerId: string, jobId: string) {
-  const result = await getDatabasePool().query(
-    `DELETE FROM job_photos p USING contacts c
-     WHERE c.id = p.contact_id AND c.id = $1 AND c.consumer_id = $2`,
-    [jobId, customerId]
-  );
-  if (!result.rowCount) throw new HttpError(404, "Photo not found");
-  return { hasPhoto: false };
+  return transaction(async (client) => {
+    const result = await client.query(
+      `DELETE FROM job_photos p USING contacts c
+       WHERE c.id = p.contact_id AND c.id = $1 AND c.consumer_id = $2`,
+      [jobId, customerId]
+    );
+    if (!result.rowCount) throw new HttpError(404, "Photo not found");
+    await client.query(
+      "DELETE FROM notifications WHERE contact_id = $1 AND kind = 'job_photo_shared'",
+      [jobId]
+    );
+    return { hasPhoto: false };
+  });
 }
