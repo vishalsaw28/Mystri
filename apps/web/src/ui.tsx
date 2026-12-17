@@ -59,6 +59,7 @@ export function useAction() {
   return {
     busy,
     run,
+    clearError: () => setError(""),
     error: error && (
       <p role="alert" className="form-error">
         {error}

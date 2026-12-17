@@ -43,12 +43,12 @@ export function refresh() {
 }
 
 // Access tokens stay in memory. Simultaneous requests share a single cookie rotation.
-export async function api<T>(
+async function request(
   path: string,
   method = "GET",
   data?: unknown,
   retry = true
-): Promise<T> {
+): Promise<Response> {
   const headers = new Headers();
   const authenticated =
     session &&
@@ -62,8 +62,13 @@ export async function api<T>(
   const response = await fetch(base + path, options);
   if (response.status === 401 && retry && authenticated && original) {
     if (session === original) await refresh();
-    if (session?.user.id === original.user.id) return api<T>(path, method, data, false);
+    if (session?.user.id === original.user.id) return request(path, method, data, false);
   }
+  return response;
+}
+
+export async function api<T>(path: string, method = "GET", data?: unknown): Promise<T> {
+  const response = await request(path, method, data);
   const payload = (await response.json().catch(() => null)) as ApiResponse<T> | null;
   if (!response.ok || !payload?.success) {
     throw new ApiError(
@@ -72,4 +77,13 @@ export async function api<T>(
     );
   }
   return payload.data;
+}
+
+// A private photo needs the same bearer token and refresh handling as JSON requests.
+export async function fetchJobPhoto(path: string) {
+  const response = await request(path);
+  if (!response.ok || response.headers.get("content-type") !== "image/webp") {
+    throw new ApiError(response.status, "Photo unavailable. Refresh your jobs and try again.");
+  }
+  return response.blob();
 }

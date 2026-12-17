@@ -3,6 +3,7 @@ import type { Job, User } from "@mystri/shared-types";
 import { api } from "./api";
 import { Pager, useAction } from "./ui";
 import { Report } from "./Profile";
+import { JobPhoto } from "./JobPhoto";
 
 interface JobsProps {
   user: User;
@@ -41,6 +42,10 @@ export function Jobs({ user, changed, contactId }: JobsProps) {
       await api("/contacts/" + job.id + "/status", "PATCH", { status });
       setVersion((value) => value + 1);
     });
+  }
+
+  function photoChanged(id: string, hasPhoto: boolean) {
+    setJobs((list) => list?.map((job) => (job.id === id ? { ...job, hasPhoto } : job)));
   }
 
   return (
@@ -100,6 +105,13 @@ export function Jobs({ user, changed, contactId }: JobsProps) {
                 </button>
               )}
             </div>
+            {job.status === "completed" && (!worker || job.hasPhoto) && (
+              <JobPhoto
+                job={job}
+                customer={!worker}
+                changed={(hasPhoto) => photoChanged(job.id, hasPhoto)}
+              />
+            )}
             {job.status === "completed" &&
               (job.reviewed ? (
                 <p>Review submitted</p>

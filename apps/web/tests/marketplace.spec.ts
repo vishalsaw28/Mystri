@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import sharp from "sharp";
 
 const worker = {
   id: "sample",
@@ -280,4 +281,203 @@ test("new workers can complete setup, set a rate and change availability", async
   await panel.getByLabel("Availability").selectOption("tomorrow");
   await expect.poll(() => listing?.availabilityStatus).toBe("tomorrow");
   expect(listing).toMatchObject({ dailyRateInr: 800, yearsExperience: 7, city: "Pune" });
+});
+
+const completedJob = {
+  id: "done",
+  status: "completed",
+  workerId: worker.id,
+  workerName: worker.name,
+  consumerName: "Deepa",
+  reviewed: true,
+  description: "Repair the tap",
+  contactedAt: "2026-03-20T08:15:00Z"
+};
+
+function photoFixture(width = 160) {
+  return sharp({
+    create: { width, height: 90, channels: 3, background: "#245849" }
+  })
+    .webp()
+    .toBuffer();
+}
+
+test("completion photos need a preview and an explicit share, workers can only view", async ({
+  page
+}, info) => {
+  const image = await photoFixture();
+  const upload = { name: "fixture.webp", mimeType: "image/webp", buffer: image };
+  const calls: string[] = [];
+  let role = "consumer";
+  let workerSessions = 0;
+  let stored = false;
+  await page.route("**/api/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split("/v1/")[1];
+    const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+    switch (path) {
+      case "auth/refresh":
+        return ok({
+          user: {
+            id: role,
+            name: role === "consumer" ? "Deepa" : "Aarav",
+            role,
+            profileCompleted: true
+          },
+          accessToken: role === "worker" && ++workerSessions === 1 ? "expired" : role
+        });
+      case "workers/me":
+        return ok({ profile: worker });
+      case "contacts":
+        return ok({ jobs: [{ ...completedJob, hasPhoto: stored }] });
+      case "contacts/done/photo":
+        if (request.headers().authorization === "Bearer expired") {
+          return route.fulfill({ status: 401, json: { success: false } });
+        }
+        expect(request.headers().authorization).toBe("Bearer " + role);
+        calls.push(request.method());
+        if (request.method() === "GET") {
+          expect(stored).toBe(true);
+          return route.fulfill({ body: image, contentType: "image/webp" });
+        }
+        expect(role).toBe("consumer");
+        if (request.method() === "PUT") {
+          expect(request.postDataBuffer()).toEqual(image);
+          stored = true;
+        } else {
+          expect(request.method()).toBe("DELETE");
+          stored = false;
+        }
+        return ok({ hasPhoto: stored });
+      default:
+        return route.fallback();
+    }
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Deepa" }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("button", { name: /Add completion photo/ }).click();
+  await panel.getByLabel("Choose photo").setInputFiles({
+    ...upload,
+    buffer: Buffer.alloc(5 * 1024 * 1024 + 1)
+  });
+  await expect(panel.getByRole("alert")).toContainText("up to 5 MB");
+  await panel.getByRole("button", { name: "Close photo panel" }).click();
+  await panel.getByRole("button", { name: /Add completion photo/ }).click();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  // A highly compressible photo can exceed the pixel limit without exceeding 5 MB.
+  const large = await sharp({
+    create: { width: 5001, height: 5000, channels: 3, background: "green" }
+  })
+    .png()
+    .toBuffer();
+  await panel.getByLabel("Choose photo").setInputFiles({
+    name: "large.png",
+    mimeType: "image/png",
+    buffer: large
+  });
+  await expect(panel.getByRole("alert")).toContainText("up to 25 megapixels");
+  await expect(panel.getByRole("button", { name: "Share photo" })).toBeDisabled();
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await panel
+    .getByLabel("Choose photo")
+    .setInputFiles({ ...upload, buffer: Buffer.from("broken") });
+  await expect(panel.getByRole("alert")).toContainText("Choose a valid image");
+  await expect(panel.getByRole("button", { name: "Share photo" })).toBeDisabled();
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await panel.getByLabel("Choose photo").setInputFiles(upload);
+  await expect(panel.getByAltText("Preview before sharing")).toBeVisible();
+  expect(calls).toEqual([]);
+  await page.route(
+    "**/contacts/done/photo",
+    (route) =>
+      route.fulfill({ status: 413, json: { success: false, message: "Choose a smaller image." } }),
+    { times: 1 }
+  );
+  await panel.getByRole("button", { name: "Share photo" }).click();
+  await expect(panel.getByRole("alert")).toContainText("Choose a smaller image");
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+  await panel.getByLabel("Choose photo").setInputFiles(upload);
+  await panel.getByRole("button", { name: "Share photo" }).click();
+  await expect(panel.getByAltText("Completed work")).toBeVisible();
+  await expect(panel.getByText("Photo shared with your worker.")).toBeVisible();
+  await panel.getByLabel("Choose replacement").setInputFiles(upload);
+  await panel.getByRole("button", { name: "Replace photo" }).click();
+  await expect(panel.getByAltText("Completed work")).toBeVisible();
+  expect(calls).toEqual(["PUT", "GET", "PUT", "GET"]);
+
+  role = "worker";
+  await page.reload();
+  await page.getByRole("button", { name: "Aarav", exact: true }).click();
+  await panel.getByRole("button", { name: "View completion photo" }).click();
+  await expect(panel.getByAltText("Completed work")).toBeVisible();
+  await expect(panel.getByLabel("Choose replacement")).toHaveCount(0);
+  expect(workerSessions).toBe(2);
+  await expect(panel.getByRole("button", { name: "Remove photo" })).toHaveCount(0);
+
+  role = "consumer";
+  await page.reload();
+  await page.getByRole("button", { name: "Deepa" }).click();
+  await panel.getByRole("button", { name: "View completion photo" }).click();
+  await expect(panel.getByAltText("Completed work")).toBeVisible();
+  await panel.getByRole("button", { name: "Remove photo" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("completion.png"), animations: "disabled" });
+  await panel.getByRole("button", { name: "Remove photo" }).click();
+  expect(stored).toBe(true);
+  await panel.getByRole("button", { name: "Confirm removal" }).click();
+  await expect(panel.getByText("Photo removed.")).toBeVisible();
+  await expect(panel.getByAltText("Completed work")).toHaveCount(0);
+  expect(calls).toEqual(["PUT", "GET", "PUT", "GET", "GET", "GET", "DELETE"]);
+});
+
+test("refreshing jobs retries an open photo and reflects replacements and removal", async ({
+  page
+}) => {
+  let hasPhoto = true;
+  let downloads = 0;
+  await page.route("**/api/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.split("/v1/")[1];
+    const ok = (data: unknown) => route.fulfill({ json: { success: true, data } });
+    switch (path) {
+      case "auth/refresh":
+        return ok({
+          user: { id: worker.id, name: "Aarav", role: "worker", profileCompleted: true },
+          accessToken: "worker"
+        });
+      case "workers/me":
+        return ok({ profile: worker });
+      case "contacts":
+        return ok({ jobs: [{ ...completedJob, hasPhoto }] });
+      case "contacts/done/photo":
+        downloads++;
+        if (downloads === 1) return route.abort();
+        return route.fulfill({
+          body: await photoFixture(downloads === 2 ? 160 : 120),
+          contentType: "image/webp"
+        });
+      default:
+        return route.fallback();
+    }
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Aarav", exact: true }).click();
+  const panel = page.getByRole("dialog");
+  const view = panel.getByRole("button", { name: "View completion photo" });
+  const refresh = panel.getByRole("button", { name: "Refresh", exact: true });
+  const photo = panel.getByAltText("Completed work");
+  await expect(view).toBeVisible();
+  expect(downloads).toBe(0);
+  await view.click();
+  await expect(panel.getByRole("alert")).toContainText("Photo unavailable");
+  await refresh.click();
+  await expect(photo).toHaveJSProperty("naturalWidth", 160);
+  await refresh.click();
+  await expect(photo).toHaveJSProperty("naturalWidth", 120);
+  hasPhoto = false;
+  await refresh.click();
+  await expect(photo).toHaveCount(0);
+  await expect(view).toHaveCount(0);
+  expect(downloads).toBe(3);
 });

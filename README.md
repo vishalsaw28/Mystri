@@ -59,6 +59,12 @@ When **three different customers** have unresolved reports about the same worker
 
 Each customer can have one open report per listing. The [database view](apps/api/migrations/006_admin_review_flags.sql) counts open and under-review reports each time the dashboard loads. Resolved, dismissed and older reports no longer count toward the flag. Older unresolved reports remain available for review. Use **Refresh** to see the current queue.
 
+## Share a completion photo
+
+After confirming completion, a customer can share one optional photo from **My jobs**. Choose **Add completion photo**, select a JPEG, PNG or WebP up to 5 MB and 25 megapixels and check the local preview. Nothing uploads until you choose **Share photo**. Avoid faces, documents and addresses. The customer can replace or remove the photo later.
+
+The worker can use **Refresh** in **My jobs**, then **View completion photo**. Refresh also reloads an open photo after a replacement or a failed download. Only these two participants can fetch the image through Mystri. The API strips image metadata, converts the image to WebP and keeps it in PostgreSQL without a public URL. Removing a photo stops future downloads. Anyone who already saw it could have saved a copy.
+
 ## How the code fits together
 
 | Start here | What it does |
@@ -66,6 +72,7 @@ Each customer can have one open report per listing. The [database view](apps/api
 | [App.tsx](apps/web/src/App.tsx) | Chooses which screen or account dialog to display |
 | [Directory.tsx](apps/web/src/Directory.tsx) | Sends search filters and renders the results |
 | [Notifications.tsx](apps/web/src/Notifications.tsx) | Shows the bell, loads a page of alerts and links a job alert to the matching job |
+| [JobPhoto.tsx](apps/web/src/JobPhoto.tsx) | Previews a local file before upload and fetches a shared photo only when opened |
 | [Admin.tsx](apps/web/src/Admin.tsx) | Displays flagged listings and keeps decisions about reports and suspensions separate |
 | [api.ts](apps/web/src/api.ts) | Sends requests, keeps access tokens in memory and coordinates refresh |
 | [API router](apps/api/src/routes/index.ts) | Connects each URL to its handler |

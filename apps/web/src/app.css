@@ -2095,6 +2095,44 @@ button:disabled {
   display: block;
   max-width: 100%;
   font-size: 13px;
+  font-weight: 400;
+  color: #52655a;
+}
+.file-field input::file-selector-button {
+  padding: 10px 12px;
+  margin-right: 8px;
+  border: 1px solid #bdcbbf;
+  border-radius: 10px;
+  background: var(--green-soft);
+  color: var(--green-dark);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.job-photo {
+  margin: 12px 0;
+  border-block: 1px solid var(--line);
+  padding: 6px 0;
+}
+.job-photo img {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 10px;
+  margin: 10px 0;
+  background: var(--cream);
+}
+.job-photo .file-field {
+  display: block;
+  margin: 8px 0;
+}
+.job-photo .file-field small {
+  display: block;
+  margin-top: 4px;
+  color: #52655a;
+  font-size: 12px;
+  font-weight: 400;
 }
 .worker-card {
   display: flex;
